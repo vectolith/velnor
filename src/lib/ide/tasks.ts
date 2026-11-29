@@ -39,7 +39,7 @@ export function transitionTask(task: IdeTask, next: TaskStatus, at: string, deta
 export function completeTask(task: IdeTask, evidence: ValidationEvidence): IdeTask {
   if (task.status !== "validating") throw new Error("Tasks must be validating before completion.");
   if (!evidence.checks.length || evidence.checks.length > TASK_VALIDATION_CHECK_LIMIT || evidence.checks.some((check) => !check.name.trim() || check.name.length > TASK_CHECK_NAME_LIMIT || !check.passed || (check.detail?.length ?? 0) > TASK_CHECK_DETAIL_LIMIT)) throw new Error("Completion requires 1–20 named, passing validation checks; each name and detail must be within the configured limits.");
-  if ((evidence.summary?.length ?? 0) > TASK_VALIDATION_SUMMARY_LIMIT) throw new Error("Validation summaries are limited to 1,000 characters.");
+  if ((evidence.summary?.length ?? 0) > TASK_VALIDATION_SUMMARY_LIMIT) throw new Error("Validation summaries are limited to 500 characters.");
   const detail = evidence.summary?.trim() || "All recorded validation checks passed.";
   return { ...task, status: "completed", updatedAt: evidence.at, events: retainTaskEvents([...task.events, { type: "validation", at: evidence.at, detail, status: "completed", evidence }]) };
 }
