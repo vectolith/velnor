@@ -52,8 +52,22 @@ function getUsersDir(): string {
 }
 const ROOT_USER = "default";
 
-/** Where Slack replies and reminders land when a profile has not overridden it. */
-export const DEFAULT_SLACK_CHANNEL = "#velnor-agent";
+/**
+ * Where Slack replies and reminders land when a profile has not overridden it.
+ * The routing table lives in ./channels/bridgeConfig so the bridge has one
+ * place to add a channel; the old #velnor-agent entry stays there as fallback.
+ */
+export {
+  BRIDGE_CHANNEL_MAP,
+  bridgeEnv,
+  DEFAULT_SLACK_CHANNEL,
+  isBridgeChannel,
+  isValidSlackChannel,
+  LEGACY_SLACK_CHANNEL,
+  resolveSlackBotToken,
+  resolveSlackChannel,
+  resolveSlackSigningSecret,
+} from "./channels/bridgeConfig";
 
 export const DEFAULT_STATE: VelnorState = {
   messages: [],
@@ -357,27 +371,9 @@ export function saveStoreIfRevision(state: VelnorState, expectedRevision: number
   return revision;
 }
 
-/**
- * The Slack channel to post into. A configured value wins, so the deployment can
- * point at whichever channel actually exists without a code change.
- */
-export function resolveSlackChannel(state: VelnorState): string {
-  const configured = (state.config?.slackChannel || "").trim();
-  if (configured) return configured;
-  // Lets a deployment pin the channel (a stable channel id survives a rename)
-  // without writing state, which matters when the volume is replaced on deploy.
-  const fromEnv = (process.env.SLACK_CHANNEL || "").trim();
-  return fromEnv || DEFAULT_SLACK_CHANNEL;
-}
-
-/**
- * Slack accepts either a channel name (#general) or an id (C0123456789). Anything
- * else would be rejected by the API later, so refuse it at the edge.
- */
-export function isValidSlackChannel(value: string): boolean {
-  const trimmed = value.trim();
-  return /^#[a-z0-9][a-z0-9._-]{0,79}$/i.test(trimmed) || /^[CG][A-Z0-9]{6,}$/.test(trimmed);
-}
+// Slack channel resolution and validation are re-exported above from
+// ./channels/bridgeConfig, which holds the routing map and the BLUD_*/VELNOR_*
+// credential order.
 
 export function getEffectiveKeys(state: VelnorState) {
   return {

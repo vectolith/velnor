@@ -1,8 +1,8 @@
 /**
- * Velnor <-> Blud Kernel Browser Automation Bridge
- * ===============================================
- * Wires Blud's Kernel-powered browser automation coordinator into Velnor's
- * agent tool pipeline. Allows Velnor to delegate multi-step web navigation,
+ * Blud Kernel Browser Automation Bridge
+ * ====================================
+ * Wires Blud's Kernel-powered browser automation coordinator into the Blud
+ * agent tool pipeline. Allows Blud to delegate multi-step web navigation,
  * form filling, authenticated workflows, and scraping directly to Blud over
  * an internal RPC with strict execution verification and zero fabrication.
  */
@@ -60,6 +60,7 @@ export async function delegateBrowserTaskToBlud(
   const sharedSecret =
     process.env.BLUD_INTERNAL_KEY ||
     process.env.VELNOR_SHARED_SECRET ||
+    process.env.BLUD_SHARED_SECRET ||
     process.env.VELNOR_ADMIN_TOKEN ||
     "";
 
@@ -69,7 +70,7 @@ export async function delegateBrowserTaskToBlud(
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      "User-Agent": "Velnor-Agent/1.0 (Vectolith)",
+      "User-Agent": "Blud-Agent/1.0 (Vectolith)",
     };
     if (sharedSecret) {
       headers["x-blud-key"] = sharedSecret;
@@ -81,7 +82,7 @@ export async function delegateBrowserTaskToBlud(
       startUrl,
       extractSchema,
       sessionRef,
-      caller: "velnor",
+      caller: "blud",
     };
 
     const res = await fetch(rpcUrl, {

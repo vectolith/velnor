@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getStore, saveStore, resolveSlackChannel, listUserIds, withVelnorUser, currentUserId } from "./store";
+import { getStore, saveStore, resolveSlackBotToken, resolveSlackChannel, listUserIds, withVelnorUser, currentUserId } from "./store";
 import { claimReminderDispatch, completeReminderDispatch, releaseReminderDispatch } from "./sqliteDb";
 import { sendTrackedSendblueMessage } from "./channels/trackedSendblueSend";
 import { resolveSendblueConfig } from "./channels/sendblueConfig";
@@ -99,14 +99,14 @@ async function dispatchTenantReminderNotification(
         }
       }
     } else if (rem.channel === "slack") {
-      const slackToken = state.config.slackBotToken || process.env.SLACK_BOT_TOKEN;
+      const slackToken = resolveSlackBotToken(state.config as unknown as Record<string, unknown>);
       const slackChannel = rem.recipient || resolveSlackChannel(state);
       deliveryAccepted = false;
       if (slackToken && slackChannel) {
         const result = await postSlackMessage({
           botToken: slackToken,
           channel: slackChannel,
-          text: `🔔 *Reminder from Velnor:* ${rem.text} _(${rem.dueAt})_`,
+          text: `🔔 *Reminder from Blud:* ${rem.text} _(${rem.dueAt})_`,
         });
         if (result.ok) {
           deliveryAccepted = true;

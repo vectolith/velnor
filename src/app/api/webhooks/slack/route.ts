@@ -3,6 +3,7 @@ import { resolveUserId, withVelnorTenantScope } from "@/lib/store";
 import { getNodeTenantRepositoryContext } from "@/lib/storage/currentTenantRepository";
 import { processUserMessage } from "@/lib/ai/agent";
 import { postSlackMessage } from "@/lib/channels/slack";
+import { resolveSlackBotToken, resolveSlackSigningSecret } from "@/lib/channels/bridgeConfig";
 import { authorizeSlackRequest } from "@/lib/security/webhookAuth";
 import { inboundWebhookCache, inboundKey } from "@/lib/security/idempotency";
 import { PayloadTooLargeError, readRequestBodyLimited } from "@/lib/security/requestBody";
@@ -17,8 +18,7 @@ export async function POST(req: NextRequest) {
       const { repository, tenantId } = getNodeTenantRepositoryContext();
       const record = await repository.load(tenantId);
       const config = record?.state.config as Record<string, unknown> | undefined;
-      return (typeof config?.slackSigningSecret === "string" ? config.slackSigningSecret : "") ||
-        process.env.SLACK_SIGNING_SECRET || "";
+      return resolveSlackSigningSecret(config);
     });
     
 
@@ -59,8 +59,7 @@ export async function POST(req: NextRequest) {
             const { repository, tenantId } = getNodeTenantRepositoryContext();
             const record = await repository.load(tenantId);
             const config = record?.state.config as Record<string, unknown> | undefined;
-            const botToken = typeof config?.slackBotToken === "string" ? config.slackBotToken : "";
-            return { reply: message.text, botToken: botToken || process.env.SLACK_BOT_TOKEN || "" };
+            return { reply: message.text, botToken: resolveSlackBotToken(config) };
           });
           if (responseUrl) {
             const parsed = new URL(responseUrl);
@@ -86,7 +85,7 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         response_type: "ephemeral",
-        text: "Velnor is processing your request.",
+        text: "Blud is processing your request.",
       });
     }
 
@@ -132,8 +131,7 @@ export async function POST(req: NextRequest) {
           const { repository, tenantId } = getNodeTenantRepositoryContext();
             const record = await repository.load(tenantId);
             const config = record?.state.config as Record<string, unknown> | undefined;
-            const botToken = typeof config?.slackBotToken === "string" ? config.slackBotToken : "";
-          return { reply: reply.text, botToken: botToken || process.env.SLACK_BOT_TOKEN || "" };
+          return { reply: reply.text, botToken: resolveSlackBotToken(config) };
         });
         if (!result.botToken) throw new Error("No Slack bot token is configured for this tenant.");
         const delivery = await postSlackMessage({
