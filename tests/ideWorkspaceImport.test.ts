@@ -32,3 +32,47 @@ test("legacy schema-less workspace bundles remain importable",()=>{
   assert.equal(restored.files[0].path,"src/main.html");
   assert.equal(restored.activeId,restored.files[0].id);
 });
+
+
+test("bundle import rejects unsupported versions and canonical path collisions", () => {
+  assert.throws(() => parseWorkspaceBundle(JSON.stringify({ schemaVersion: 2, entry: "index.html", files: [{ path: "index.html", content: "" }] })), /Unsupported/);
+  assert.throws(() => parseWorkspaceBundle(JSON.stringify({ schemaVersion: 1, entry: "index.html", files: [{ path: "src/../index.html", content: "" }, { path: "index.html", content: "" }] })), /duplicate/);
+});
+
+test("bundle file limit is measured in UTF-8 bytes at the exact boundary", () => {
+  const atLimit = "\u00e9".repeat(262_144);
+  const accepted = parseWorkspaceBundle(JSON.stringify({ schemaVersion: 1, entry: "index.html", files: [{ path: "index.html", content: atLimit }] }));
+  assert.equal(new TextEncoder().encode(accepted.files[0].content).byteLength, 512 * 1024);
+  const overLimit = "\u00e9".repeat(262_145);
+  assert.throws(() => parseWorkspaceBundle(JSON.stringify({ schemaVersion: 1, entry: "index.html", files: [{ path: "index.html", content: overLimit }] })), /512 KB/);
+});
+
+test("bundle aggregate content limit accepts exactly 8 MB and rejects overflow", () => {
+  const makeBundle = (count: number) => JSON.stringify({ schemaVersion: 1, entry: "index.html", files: Array.from({ length: count }, (_, i) => ({ path: i === 0 ? "index.html" : "file-" + i + ".txt", content: "x".repeat(512 * 1024) })) });
+  assert.equal(parseWorkspaceBundle(makeBundle(16)).files.length, 16);
+  assert.throws(() => parseWorkspaceBundle(makeBundle(17)), /8 MB/);
+});
+
+test("bundle file-count limit is enforced at 40 files", () => {
+  const makeBundle = (count: number) => JSON.stringify({ schemaVersion: 1, entry: "index.html", files: Array.from({ length: count }, (_, i) => ({ path: i === 0 ? "index.html" : "file-" + i + ".txt", content: "" })) });
+  assert.equal(parseWorkspaceBundle(makeBundle(40)).files.length, 40);
+  assert.throws(() => parseWorkspaceBundle(makeBundle(41)), /40 files/);
+});
+
+test("staged imports preserve the source workspace and avoid path collisions", () => {
+  const current = createDefaultWorkspace().files;
+  const before = structuredClone(current);
+  const bundle = parseWorkspaceBundle(JSON.stringify({ schemaVersion: 1, entry: "index.html", files: [{ path: "index.html", content: "<main/>" }, { path: "app.js", content: "console.log(1)" }] }));
+  const staged = stageWorkspaceImport(current, bundle);
+  assert.deepEqual(current, before);
+  assert.equal(staged.length, 5);
+  assert.ok(staged.some((file) => file.path === "index-2.html"));
+  assert.ok(staged.some((file) => file.path === "app-2.js"));
+});
+
+test("workspace restore activates the normalized entry path when it is not first", () => {
+  const bundle = parseWorkspaceBundle(JSON.stringify({ schemaVersion: 1, entry: "src/main.html", files: [{ path: "README.md", content: "notes" }, { path: "src/main.html", content: "<main/>" }] }));
+  const restored = createWorkspaceFromBundle(bundle);
+  assert.equal(restored.entry, "src/main.html");
+  assert.equal(restored.activeId, restored.files.find((file) => file.path === "src/main.html")?.id);
+});
