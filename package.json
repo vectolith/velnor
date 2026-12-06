@@ -32,7 +32,7 @@
     "tsx": "^4.23.15",
     "typescript": "^5.8.2",
     "@opennextjs/cloudflare": "^1.14.6",
-    "wrangler": "^4.45.0"
+    "wrangler": "^4.171.0"
   },
   "overrides": {
     "next": {
