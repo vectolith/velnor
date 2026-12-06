@@ -31,7 +31,7 @@
     "tailwindcss": "^4.0.0",
     "tsx": "^4.23.15",
     "typescript": "^5.8.2",
-    "@opennextjs/cloudflare": "^1.14.6",
+    "@opennextjs/cloudflare": "^1.20.19",
     "wrangler": "^4.45.0"
   },
   "overrides": {
