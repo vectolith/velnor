@@ -29,7 +29,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.0",
     "tailwindcss": "^4.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^5.8.2",
     "@opennextjs/cloudflare": "^1.14.6",
     "wrangler": "^4.45.0"
