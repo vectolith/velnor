@@ -70,9 +70,7 @@ export function parsePlist(text: string): { entries: PlistEntry[]; error: string
       const closeAt = cursor + nextClose.index;
       if (nextOpen && nextOpen.index < closeAt) {
         // Ignore self-closing tags like <dict/>.
-        if (!nextOpen[0].endsWith("/<")) {
-          if (!nextOpen[0].endsWith("/>")) depth += 1;
-        }
+        if (!nextOpen[0].endsWith("/>")) depth += 1;
         cursor = nextOpen.index + nextOpen[0].length;
         continue;
       }
