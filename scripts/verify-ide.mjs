@@ -48,7 +48,7 @@ const ide = await fetch(base + "/ide");
 assertSecurityHeaders(ide, "/ide");
 if (ide.status !== 200) fail("/ide returned " + ide.status);
 const html = await ide.text();
-for (const marker of ["ide-root", "ide-brand", "ide-topbar"]) {
+for (const marker of ["ide-root", "ide-brand", "ide-topbar", "ide-activity-rail", "ide-statusbar"]) {
   if (!html.includes(marker)) fail("/ide HTML is missing marker: " + marker);
 }
 
@@ -76,4 +76,16 @@ if (!meta.ok) fail("/api/ide/chat GET returned " + meta.status);
 const metaBody = await meta.json();
 if (typeof metaBody.model !== "string") fail("/api/ide/chat GET is missing the model field");
 
-console.log("OK: root redirect, IDE rendering, security headers, assistant input validation and metadata");
+// The hosted build runner reports its configuration and validates requests.
+const buildMeta = await fetch(base + "/api/ide/build");
+if (!buildMeta.ok) fail("/api/ide/build GET returned " + buildMeta.status);
+const buildBody = await buildMeta.json();
+if (typeof buildBody.configured !== "boolean" || typeof buildBody.message !== "string") {
+  fail("/api/ide/build GET is missing configured/message fields");
+}
+const buildBad = await fetch(base + "/api/ide/build", {
+  method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}),
+});
+if (buildBad.status >= 500) fail("/api/ide/build POST should validate input, got " + buildBad.status);
+
+console.log("OK: root redirect, IDE rendering, security headers, assistant validation, build runner status");
