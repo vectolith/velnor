@@ -20,6 +20,7 @@ export default function SwiftCanvasPane({ path, source, onConsole }: SwiftCanvas
   const [stateOverride, setStateOverride] = useState<SwiftState>({});
   const [debounced, setDebounced] = useState(source);
   const [nonce, setNonce] = useState(0);
+  const [focusIndex, setFocusIndex] = useState<number | null>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const onConsoleRef = useRef(onConsole);
   const renderRef = useRef<RenderOutcome>({ result: null, error: null });
@@ -32,6 +33,7 @@ export default function SwiftCanvasPane({ path, source, onConsole }: SwiftCanvas
 
   useEffect(() => {
     setStateOverride({});
+    setFocusIndex(null);
   }, [path]);
 
   const outcome = useMemo<RenderOutcome>(() => {
@@ -53,13 +55,19 @@ export default function SwiftCanvasPane({ path, source, onConsole }: SwiftCanvas
         return;
       }
       if (!data || typeof data !== "object") return;
-      const payload = data as { source?: unknown; index?: unknown };
+      const payload = data as { source?: unknown; index?: unknown; value?: unknown };
       if (payload.source !== "velnor-swift-action") return;
       const index = Number(payload.index);
       const result = renderRef.current.result;
-      if (!result || !Number.isInteger(index)) return;
-      const actions = result.actions[index];
-      if (!actions) return;
+      if (!result || !Number.isInteger(index) || index < 0 || index >= result.actions.length) return;
+      const actions = payload.value !== undefined
+        ? result.actions[index].map((action) => {
+            if (action.op !== "set") return action;
+            const currentValue = result.state[action.target];
+            return { ...action, value: typeof currentValue === "number" ? Number(payload.value) : String(payload.value) };
+          })
+        : result.actions[index];
+      if (payload.value !== undefined) setFocusIndex(index);
       setStateOverride((current) => applySwiftActions(actions, { ...result.state, ...current }));
     }
     window.addEventListener("message", onMessage);
@@ -70,6 +78,13 @@ export default function SwiftCanvasPane({ path, source, onConsole }: SwiftCanvas
   const preset = devicePreset(deviceId);
   const result = outcome.result;
   const missingBody = result ? !result.bodyHtml || result.warnings.some((warning) => warning.startsWith("No `var body")) : true;
+
+  const frameHtml = useMemo(() => {
+    if (!result) return "";
+    if (focusIndex === null) return result.html;
+    const marker = 'data-va="' + focusIndex + '"';
+    return result.html.includes(marker) ? result.html.replace(marker, marker + " autofocus") : result.html;
+  }, [focusIndex, result]);
 
   function openInNewTab() {
     if (!result) return;
@@ -131,7 +146,7 @@ export default function SwiftCanvasPane({ path, source, onConsole }: SwiftCanvas
             className="ide-canvas-frame"
             title="SwiftUI canvas"
             sandbox="allow-scripts"
-            srcDoc={result.html}
+            srcDoc={frameHtml}
             style={preset.width ? { width: preset.width, height: Math.min(preset.height, 760) } : undefined}
           />
         </div>
