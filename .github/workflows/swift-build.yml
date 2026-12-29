@@ -1,0 +1,59 @@
+name: Velnor hosted Swift build
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_path:
+        description: Path to the .xcodeproj/.xcworkspace or Package.swift
+        required: true
+        type: string
+      scheme:
+        description: Xcode scheme (or SwiftPM target)
+        required: true
+        type: string
+      action:
+        description: build, test or archive
+        required: true
+        default: build
+        type: choice
+        options:
+          - build
+          - test
+          - archive
+      destination:
+        description: xcodebuild destination (ignored for SwiftPM)
+        required: false
+        default: platform=iOS Simulator,name=iPhone 16
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: velnor-swift-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swift-build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show Xcode and Swift versions
+        run: |
+          xcodebuild -version || true
+          swift --version || true
+      - name: Build
+        env:
+          PROJECT_PATH: ${{ inputs.project_path }}
+          SCHEME: ${{ inputs.scheme }}
+          ACTION: ${{ inputs.action }}
+          DESTINATION: ${{ inputs.destination }}
+        run: |
+          set -o pipefail
+          LOWER=$(printf '%s' "$PROJECT_PATH" | tr '[:upper:]' '[:lower:]')
+          if [ "$(basename "$LOWER")" = "package.swift" ]; then
+            if [ "$ACTION" = "test" ]; then swift test; else swift build; fi
+            exit 0
+          fi
+          xcodebuild -project "$PROJECT_PATH" -scheme "$SCHEME" -destination "$DESTINATION" "$ACTION" CODE_SIGNING_ALLOWED=NO
