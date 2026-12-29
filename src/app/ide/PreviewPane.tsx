@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RotateCw } from "lucide-react";
-import { buildPreviewDocument, WorkspaceError, type IdeFile } from "../../lib/ide/workspace";
-import { parsePreviewConsoleMessage } from "../../lib/ide/previewConsole";
+import { ExternalLink, RotateCw } from "lucide-react";
+import { buildPreviewDocument, WorkspaceError, type IdeFile } from "@/lib/ide/workspace";
+import { parsePreviewConsoleMessage } from "@/lib/ide/previewConsole";
 
 export type ConsoleLine = { level: string; text: string };
 
@@ -11,11 +11,17 @@ type PreviewPaneProps = {
   files: IdeFile[];
   reloadKey: number;
   onConsole: (line: ConsoleLine) => void;
-  onClearConsole: () => void;
 };
 
-export default function PreviewPane({ files, reloadKey, onConsole, onClearConsole }: PreviewPaneProps) {
+const WIDTHS: Array<{ id: string; label: string; width: number | null }> = [
+  { id: "full", label: "Full", width: null },
+  { id: "tablet", label: "Tablet", width: 768 },
+  { id: "phone", label: "Phone", width: 390 },
+];
+
+export default function PreviewPane({ files, reloadKey, onConsole }: PreviewPaneProps) {
   const [nonce, setNonce] = useState(0);
+  const [widthId, setWidthId] = useState("full");
   const onConsoleRef = useRef(onConsole);
   const frameRef = useRef<HTMLIFrameElement>(null);
   onConsoleRef.current = onConsole;
@@ -39,30 +45,49 @@ export default function PreviewPane({ files, reloadKey, onConsole, onClearConsol
     return () => window.removeEventListener("message", handleMessage);
   }, []);
 
+  function openInNewTab() {
+    if (!document.html) return;
+    const blob = new Blob([document.html], { type: "text/html" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  const width = WIDTHS.find((item) => item.id === widthId)?.width ?? null;
+
   return (
-    <div className="ide-pane">
-      <div className="ide-pane-head">
-        <span>Preview</span>
-        <span style={{ display: "inline-flex", gap: "0.35rem" }}>
-          <button className="ide-button" type="button" onClick={onClearConsole}>
-            Clear console
+    <div className="ide-preview">
+      <div className="ide-canvas-toolbar">
+        <div className="ide-device-group">
+          {WIDTHS.map((item) => (
+            <button key={item.id} type="button" className="ide-device-button" data-active={widthId === item.id ? "true" : "false"} onClick={() => setWidthId(item.id)}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div className="ide-canvas-actions">
+          <button type="button" className="ide-text-button" onClick={() => setNonce((value) => value + 1)} title="Reload preview">
+            <RotateCw size={13} />
           </button>
-          <button className="ide-button" type="button" onClick={() => setNonce((value) => value + 1)} title="Reload preview">
-            <RotateCw size={13} strokeWidth={2} />
+          <button type="button" className="ide-text-button" onClick={openInNewTab} title="Open preview in new tab">
+            <ExternalLink size={13} />
           </button>
-        </span>
+        </div>
       </div>
       {document.error ? (
         <div className="ide-empty">{document.error}</div>
       ) : (
-        <iframe
-          key={String(reloadKey) + ":" + String(nonce)}
-          className="ide-preview-frame"
-          title="Workspace preview"
-          ref={frameRef}
-          sandbox="allow-scripts"
-          srcDoc={document.html}
-        />
+        <div className="ide-preview-stage">
+          <iframe
+            key={String(reloadKey) + ":" + String(nonce) + ":" + widthId}
+            className="ide-preview-frame"
+            title="Workspace preview"
+            ref={frameRef}
+            sandbox="allow-scripts"
+            srcDoc={document.html}
+            style={width ? { width, maxWidth: "100%" } : undefined}
+          />
+        </div>
       )}
     </div>
   );
