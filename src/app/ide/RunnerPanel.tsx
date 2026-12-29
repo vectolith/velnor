@@ -29,9 +29,10 @@ export default function RunnerPanel({ files }: RunnerPanelProps) {
   const [pastedLog, setPastedLog] = useState("");
 
   const info = useMemo(() => detectXcodeProject(files), [files]);
-  const projectPath = info.kind === "package" ? info.packages[0] ?? "Package.swift" : info.projects[0] ?? "";
+  const isPackage = info.kind === "spm";
+  const projectPath = isPackage ? info.packages[0] ?? "Package.swift" : info.projects[0] ?? "";
   const scheme = info.schemes[0] ?? info.name;
-  const kind: "ios" | "macos" | "package" = info.kind === "package" ? "package" : projectPath.toLowerCase().includes("macos") ? "macos" : "ios";
+  const kind: "ios" | "macos" | "package" = isPackage ? "package" : projectPath.toLowerCase().includes("macos") ? "macos" : "ios";
   const [destination, setDestination] = useState("platform=iOS Simulator,name=iPhone 16");
 
   useEffect(() => {
