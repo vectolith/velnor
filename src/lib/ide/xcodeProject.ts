@@ -728,8 +728,7 @@ ${refLines}
 \t\t${ids.projectConfigList} /* Build configuration list for PBXProject "${projectName}" */ = {
 \t\t\tisa = XCConfigurationList;
 \t\t\tbuildConfigurations = (
-\t\t\t\t${ids.projectDebug} /* Debug */,
-\t\t\t\t${ids.projectRelease} /* Release */,
+\t\t\t\t${ids.projectDebug} /* Debug */,\n\t\t\t\t${ids.projectRelease} /* Release */,
 \t\t\t);
 \t\t\tdefaultConfigurationIsVisible = 0;
 \t\t\tdefaultConfigurationName = Release;
@@ -737,8 +736,7 @@ ${refLines}
 \t\t${ids.targetConfigList} /* Build configuration list for PBXNativeTarget "${projectName}" */ = {
 \t\t\tisa = XCConfigurationList;
 \t\t\tbuildConfigurations = (
-\t\t\t\t${ids.targetDebug} /* Debug */,
-\t\t\t\t${ids.targetRelease} /* Release */,
+\t\t\t\t${ids.targetDebug} /* Debug */,\n\t\t\t\t${ids.targetRelease} /* Release */,
 \t\t\t);
 \t\t\tdefaultConfigurationIsVisible = 0;
 \t\t\tdefaultConfigurationName = Release;
@@ -755,7 +753,7 @@ export type PbxprojValidation = { ok: boolean; errors: string[]; objectCount: nu
 /** Structural validation for the generated pbxproj: balanced delimiters and defined object ids. */
 export function validatePbxproj(text: string): PbxprojValidation {
   const errors: string[] = [];
-  const objectsMatch = /objects\s*=\s*\{([\s\S]*)\};;\s*rootObject/.exec(text);
+  const objectsMatch = /objects\s*=\s*\{([\s\S]*)\};\s*rootObject/.exec(text);
   if (!objectsMatch) return { ok: false, errors: ["Missing objects block."], objectCount: 0 };
   const body = objectsMatch[1];
   const defined = new Set<string>();
