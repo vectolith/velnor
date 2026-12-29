@@ -10,6 +10,16 @@ import type { EditorSettings, ThemeMode } from "@/lib/ide/editorConfig";
 export type NewWorkspaceKind = "blank" | "web" | "ios" | "macos" | "package";
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
   return (
     <div className="ide-modal-backdrop" onMouseDown={onClose}>
       <div className="ide-modal" data-wide={wide ? "true" : "false"} role="dialog" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>

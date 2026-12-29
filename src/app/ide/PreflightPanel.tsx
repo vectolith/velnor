@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { FileCheck, RefreshCw, X } from "lucide-react";
 import { buildChangePreflight } from "@/lib/ide/preflight";
 import type { WorkspaceSnapshot } from "@/lib/ide/snapshots";
@@ -13,6 +14,16 @@ function ChangeList({ title, files }: { title: string; files: string[] }) {
 }
 
 export default function PreflightPanel({ workspace, snapshots, onCreateBaseline, onClose }: Props) {
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
   const baseline = snapshots.at(-1);
   const report = baseline ? buildChangePreflight(workspace, baseline) : null;
   const changedCount = report ? report.added.length + report.removed.length + report.changed.length + Number(report.entryChanged) : 0;

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OnMount } from "@monaco-editor/react";
 import { ChevronRight, ListTree, X } from "lucide-react";
 import { detectLanguage } from "@/lib/ide/workspace";
-import { monacoLanguage, type EditorSettings, type ThemeMode } from "@/lib/ide/editorConfig";
+import { THEME_NAMES, monacoLanguage, type EditorSettings, type ThemeMode } from "@/lib/ide/editorConfig";
 import { applyMonacoTheme, ensureMonacoSetup, plistMarkers, toMonacoMarkers } from "@/lib/ide/monacoSetup";
 import { renameIdentifier, sortLines, swiftDiagnostics } from "@/lib/ide/swiftDiagnostics";
 import { parsePlist } from "@/lib/ide/xcodeProject";
@@ -30,7 +30,7 @@ type EditorPaneProps = {
   onProblems?: (problems: EditorProblem[]) => void;
   onNotice?: (text: string) => void;
   onClose?: () => void;
-  reveal?: { line: number; nonce: number } | null;
+  reveal?: { line: number; column?: number; nonce: number } | null;
 };
 
 export default function EditorPane({ path, value, theme, settings, onChange, onSave, onCursor, onProblems, onNotice, onClose, reveal }: EditorPaneProps) {
@@ -90,7 +90,7 @@ export default function EditorPane({ path, value, theme, settings, onChange, onS
       return;
     }
     editor.executeEdits("velnor.format", [{ range: model.getFullModelRange(), text: after }]);
-    callbacksRef.current.onNotice?.("Sorted lines " + startLine + "\u2013" + endLine);
+    callbacksRef.current.onNotice?.("Sorted lines " + startLine + "-" + endLine);
   }, []);
 
   const handleMount: OnMount = useCallback((editor, monaco) => {
@@ -163,7 +163,7 @@ export default function EditorPane({ path, value, theme, settings, onChange, onS
     const editor = editorRef.current;
     if (!editor) return;
     editor.revealLineInCenter(reveal.line);
-    editor.setPosition({ lineNumber: reveal.line, column: 1 });
+    editor.setPosition({ lineNumber: reveal.line, column: Math.max(1, reveal.column ?? 1) });
     editor.focus();
   }, [reveal]);
 
@@ -228,7 +228,7 @@ export default function EditorPane({ path, value, theme, settings, onChange, onS
           path={path}
           language={monacoLanguage(language)}
           value={value}
-          theme="vs-dark"
+          theme={THEME_NAMES[theme]}
           onChange={(next) => callbacksRef.current.onChange(next ?? "")}
           onMount={handleMount}
           options={{

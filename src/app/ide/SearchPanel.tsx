@@ -7,6 +7,7 @@ import { WorkspaceError, type IdeFile } from "@/lib/ide/workspace";
 
 type SearchPanelProps = {
   files: IdeFile[];
+  entry?: string;
   activeId: string;
   focusNonce: number;
   onReplaceFiles: (files: IdeFile[]) => void;
@@ -14,7 +15,7 @@ type SearchPanelProps = {
   notify: (text: string, tone?: "info" | "error") => void;
 };
 
-export default function SearchPanel({ files, activeId, focusNonce, onReplaceFiles, onOpen, notify }: SearchPanelProps) {
+export default function SearchPanel({ files, entry = "index.html", activeId, focusNonce, onReplaceFiles, onOpen, notify }: SearchPanelProps) {
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
@@ -42,7 +43,7 @@ export default function SearchPanel({ files, activeId, focusNonce, onReplaceFile
       return;
     }
     try {
-      const result = replaceWorkspace({ files, entry: "index.html", activeId }, query, replacement, options);
+      const result = replaceWorkspace({ files, entry, activeId }, query, replacement, options);
       if (result.replaced === 0) {
         notify("No matches to replace.");
         return;
