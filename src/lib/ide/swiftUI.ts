@@ -10,7 +10,7 @@
 export type SwiftStateValue = number | string | boolean;
 export type SwiftState = Record<string, SwiftStateValue>;
 
-export type SwiftAction = { target: string; op: "=" | "+=" | "-=" | "toggle"; value?: SwiftStateValue };
+export type SwiftAction = { target: string; op: "=" | "+=" | "-=" | "toggle" | "set"; value?: SwiftStateValue };
 
 export type SwiftValue =
   | { kind: "string"; text: string }
@@ -240,12 +240,22 @@ class SwiftParser {
   parseBody(): SwiftExpr[] {
     const toks = this.toks;
     let bodyStart = -1;
+    let fallbackBodyStart = -1;
     for (let i = 0; i < toks.length - 3; i += 1) {
       if (toks[i].t === "id" && toks[i].v === "var" && toks[i + 1].t === "id" && toks[i + 1].v === "body") {
-        bodyStart = i + 2;
-        break;
+        if (fallbackBodyStart < 0) fallbackBodyStart = i + 2;
+        // Prefer `var body: some View` over an App's `var body: some Scene`.
+        let typeIndex = i + 3;
+        if (toks[typeIndex]?.v === ":") typeIndex += 1;
+        if (toks[typeIndex]?.t === "id" && toks[typeIndex]?.v === "some") typeIndex += 1;
+        const isView = toks[typeIndex]?.t === "id" && toks[typeIndex]?.v === "View";
+        if (isView) {
+          bodyStart = i + 2;
+          break;
+        }
       }
     }
+    if (bodyStart < 0) bodyStart = fallbackBodyStart;
     if (bodyStart < 0) return [];
     this.pos = bodyStart;
     while (this.peek().t !== "eof" && !this.isP("{")) this.next();
@@ -489,6 +499,8 @@ export function applySwiftActions(actions: SwiftAction[], state: SwiftState): Sw
       next[action.target] = current === true ? false : true;
     } else if (action.op === "=") {
       if (action.value !== undefined) next[action.target] = action.value;
+    } else if (action.op === "set") {
+      next[action.target] = action.value ?? "";
     } else if (action.op === "+=" || action.op === "-=") {
       const base = typeof current === "number" ? current : 0;
       const delta = typeof action.value === "number" ? action.value : 0;
@@ -864,11 +876,90 @@ function applyModifiers(box: RenderBox, modifiers: SwiftExpr[], ctx: RenderConte
         box.header = '<div class="sw-nav-title">' + escapeHtml(title) + "</div>";
         break;
       }
+      case "bold": {
+        const currentWeight = Number(box.css.fontWeight ?? "400");
+        box.css.fontWeight = String(Number.isFinite(currentWeight) ? Math.max(currentWeight, 700) : 700);
+        break;
+      }
+      case "italic": {
+        box.css.fontStyle = "italic";
+        break;
+      }
+      case "underline": {
+        box.css.textDecoration = (box.css.textDecoration ? box.css.textDecoration + " " : "") + "underline";
+        break;
+      }
+      case "strikethrough": {
+        box.css.textDecoration = (box.css.textDecoration ? box.css.textDecoration + " " : "") + "line-through";
+        break;
+      }
+      case "monospaced": {
+        box.css.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace";
+        break;
+      }
+      case "zIndex": {
+        const z = resolveNumber(firstPositional(mod), 0);
+        box.css.zIndex = String(z);
+        break;
+      }
+      case "textCase": {
+        const value = firstPositional(mod);
+        const style = value && value.kind === "ident" ? value.path.split(".").pop() ?? "" : "";
+        if (style === "uppercase") box.css.textTransform = "uppercase";
+        else if (style === "lowercase") box.css.textTransform = "lowercase";
+        break;
+      }
+      case "tracking": {
+        const tracking = resolveNumber(firstPositional(mod), 0);
+        box.css.letterSpacing = tracking + "px";
+        break;
+      }
+      case "hidden": {
+        const hiddenArg = firstPositional(mod);
+        if (!(hiddenArg && hiddenArg.kind === "bool" && hiddenArg.b === false)) box.css.display = "none";
+        break;
+      }
       case "ignoresSafeArea":
       case "help":
       case "accessibilityLabel":
+      case "accessibilityIdentifier":
       case "aspectRatio":
       case "blur":
+      case "toolbar":
+      case "navigationBarTitleDisplayMode":
+      case "listStyle":
+      case "scrollContentBackground":
+      case "textFieldStyle":
+      case "toggleStyle":
+      case "pickerStyle":
+      case "labelStyle":
+      case "contentShape":
+      case "allowsHitTesting":
+      case "clipped":
+      case "mask":
+      case "animation":
+      case "transition":
+      case "onAppear":
+      case "onDisappear":
+      case "task":
+      case "onTapGesture":
+      case "onChange":
+      case "onSubmit":
+      case "preferredColorScheme":
+      case "environment":
+      case "environmentObject":
+      case "safeAreaInset":
+      case "refreshable":
+      case "focused":
+      case "textInputAutocapitalization":
+      case "autocorrectionDisabled":
+      case "keyboardType":
+      case "scrollDisabled":
+      case "badge":
+      case "sheet":
+      case "alert":
+      case "confirmationDialog":
+      case "fullScreenCover":
         break;
       case "disabled": {
         box.css.opacity = "0.45";
@@ -1020,9 +1111,13 @@ function renderNode(expr: SwiftExpr, ctx: RenderContext): string {
     const binding = argValue(expr, "text");
     const target = binding && binding.kind === "ident" ? binding.path.replace(/^\$/, "") : "";
     const value = target && ctx.state[target] !== undefined ? String(ctx.state[target]) : "";
+    if (target) {
+      actionIndex = ctx.actions.length;
+      ctx.actions.push([{ target, op: "set", value }]);
+    }
     box.classes.push("sw-textfield-wrap");
     box.content =
-      '<input class="sw-textfield" type="text" placeholder="' + escapeHtml(placeholder) + '" value="' + escapeHtml(value) + '" readonly />';
+      '<input class="sw-textfield" type="text" placeholder="' + escapeHtml(placeholder) + '" value="' + escapeHtml(value) + '"' + (target ? "" : " readonly") + " />";
   } else if (name === "Image") {
     ctx.components.add("Image");
     const symbolValue = argValue(expr, "systemName") ?? firstPositional(expr);
@@ -1059,11 +1154,75 @@ function renderNode(expr: SwiftExpr, ctx: RenderContext): string {
       box.css.borderRadius = "4px";
     }
     box.content = renderViews(expr.children, ctx);
-  } else if (name.startsWith("Color.")) {
+  } else if (name === "Color" || name.startsWith("Color.")) {
+    ctx.components.add("Color");
+    let colorPath = name;
+    if (name === "Color" && expr.modifiers.length && !expr.modifiers[0].args.length && !expr.modifiers[0].children.length) {
+      // `Color.red` tokenizes as a Color view with a `.red` modifier.
+      colorPath = "Color." + expr.modifiers[0].name;
+      expr = { ...expr, modifiers: expr.modifiers.slice(1) };
+    }
     box.classes.push("sw-shape");
-    box.css.background = colorOf({ kind: "ident", path: name }, "rgba(255,255,255,0.1)");
+    box.css.background = colorOf({ kind: "ident", path: colorPath }, "rgba(255,255,255,0.1)");
     box.css.minHeight = "44px";
     box.css.borderRadius = "12px";
+    box.css.alignSelf = "stretch";
+  } else if (name === "EmptyView") {
+    ctx.components.add("EmptyView");
+  } else if (name === "LazyVStack" || name === "LazyHStack") {
+    ctx.components.add(name);
+    Object.assign(box, renderStack(expr, ctx, name === "LazyHStack" ? "row" : "column"));
+  } else if (name === "LazyVGrid") {
+    ctx.components.add("LazyVGrid");
+    const columnsValue = argValue(expr, "columns");
+    const count = columnsValue && columnsValue.kind === "array" && columnsValue.items.length ? columnsValue.items.length : 2;
+    box.css.display = "grid";
+    box.css.gridTemplateColumns = "repeat(" + Math.max(1, Math.min(6, count)) + ", minmax(0, 1fr))";
+    box.css.gap = "10px";
+    box.content = expr.children.map((child) => renderNode(child, ctx)).join("");
+  } else if (name === "Link") {
+    ctx.components.add("Link");
+    const label = resolveString(firstPositional(expr), ctx.state, "Link");
+    box.classes.push("sw-link");
+    box.content = escapeHtml(label) + '<span class="sw-link-chevron">\u2197</span>';
+  } else if (name === "Picker") {
+    ctx.components.add("Picker");
+    const label = resolveString(firstPositional(expr), ctx.state, "");
+    box.classes.push("sw-picker");
+    box.css.display = "flex";
+    box.css.alignItems = "center";
+    box.css.justifyContent = "space-between";
+    box.css.gap = "12px";
+    box.content = "<span>" + escapeHtml(label) + '</span><span class="sw-picker-value">\u2039 \u203a</span>';
+  } else if (name === "Slider") {
+    ctx.components.add("Slider");
+    const binding = argValue(expr, "value");
+    const target = binding && binding.kind === "ident" ? binding.path.replace(/^\$/, "") : "";
+    const current = target && typeof ctx.state[target] === "number" ? (ctx.state[target] as number) : 0;
+    const range = argValue(expr, "in") ?? firstPositional(expr);
+    const low = range && range.kind === "range" ? range.from : 0;
+    const high = range && range.kind === "range" ? range.to : 1;
+    if (target) {
+      actionIndex = ctx.actions.length;
+      ctx.actions.push([{ target, op: "set", value: current }]);
+    }
+    box.classes.push("sw-slider");
+    box.content = '<input type="range" min="' + low + '" max="' + high + '" step="' + (high - low > 10 ? 1 : 0.05) + '" value="' + current + '"' + (target ? "" : " disabled") + ' />';
+  } else if (name === "Stepper") {
+    ctx.components.add("Stepper");
+    const label = resolveString(firstPositional(expr), ctx.state, "");
+    const binding = argValue(expr, "value");
+    const target = binding && binding.kind === "ident" ? binding.path.replace(/^\$/, "") : "";
+    box.classes.push("sw-stepper");
+    box.css.display = "flex";
+    box.css.alignItems = "center";
+    box.css.justifyContent = "space-between";
+    box.css.gap = "12px";
+    if (target) {
+      actionIndex = ctx.actions.length;
+      ctx.actions.push([{ target, op: "+=", value: 1 }]);
+    }
+    box.content = "<span>" + escapeHtml(label) + '</span><span class="sw-stepper-buttons">\u2212 / +</span>';
   } else if (name === "ForEach") {
     const range = firstPositional(expr);
     if (range && range.kind === "range") {
@@ -1154,6 +1313,10 @@ body { min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "SF Pr
 .sw-link-chevron { color: var(--muted); }
 .sw-material { background: rgba(255,255,255,0.09); backdrop-filter: blur(22px) saturate(160%); border: 1px solid var(--hairline); }
 .sw-form { display: flex; flex-direction: column; gap: 12px; }
+.sw-picker, .sw-stepper { padding: 10px 14px; border-radius: 14px; border: 1px solid var(--hairline); background: rgba(255,255,255,0.05); font-size: 15px; width: 100%; }
+.sw-picker-value, .sw-stepper-buttons { color: var(--muted); letter-spacing: 0.08em; }
+.sw-slider { width: 100%; }
+.sw-slider input[type="range"] { width: 100%; accent-color: #ffffff; }
 `;
 
 const PREVIEW_SCRIPT = `<script>
@@ -1166,7 +1329,14 @@ const PREVIEW_SCRIPT = `<script>
   document.addEventListener("click", function (event) {
     var target = event.target && event.target.closest ? event.target.closest("[data-va]") : null;
     if (!target) return;
+    if (target.tagName === "INPUT" && (target.type === "text" || target.type === "range")) return;
     try { parent.postMessage({ source: "velnor-swift-action", index: Number(target.getAttribute("data-va")) }, "*"); } catch (e) {}
+  });
+  document.addEventListener("input", function (event) {
+    var target = event.target && event.target.closest ? event.target.closest("[data-va]") : null;
+    if (!target) return;
+    var value = target.type === "range" ? Number(target.value) : String(target.value);
+    try { parent.postMessage({ source: "velnor-swift-action", index: Number(target.getAttribute("data-va")), value: value }, "*"); } catch (e) {}
   });
   ["log", "info", "warn", "error", "debug"].forEach(function (level) {
     var original = console[level] ? console[level].bind(console) : function () {};
