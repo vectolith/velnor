@@ -79,4 +79,4 @@ scripts/verify-ide.mjs   production smoke check
 
 ## Cloudflare Workers deployment
 
-The IDE Worker is named `velnor` and uses **https://velnor.vectolith.workers.dev**. The GitHub Actions deployment is manual (`workflow_dispatch`) and needs repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. CI runs the unit tests, typecheck, production build, server verify and the OpenNext/Wrangler checks before any deploy.
+The IDE Worker is named `velnor` and runs at **https://velnor.vectolith.workers.dev**. Cloudflare Workers Builds deploys it on every push to `main` (build `npm run cf:build`, deploy `npx wrangler deploy`), so no repository secrets are needed. CI (`.github/workflows/ci.yml`) runs the unit tests, typecheck, production build, server verify and the OpenNext/Wrangler checks on every push and pull request.
