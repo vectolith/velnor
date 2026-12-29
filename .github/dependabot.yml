@@ -5,22 +5,50 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    rebase-strategy: auto
     commit-message:
       prefix: deps
       include: scope
+    groups:
+      next-react:
+        patterns:
+          - next
+          - react
+          - react-dom
+          - "@types/react"
+          - "@types/react-dom"
+          - "@opennextjs/cloudflare"
+          - wrangler
+      tailwind:
+        patterns:
+          - tailwindcss
+          - "@tailwindcss/postcss"
+      typescript:
+        patterns:
+          - typescript
+          - tsx
+          - "@types/node"
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    rebase-strategy: auto
     commit-message:
       prefix: ci
       include: scope
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    rebase-strategy: auto
     commit-message:
       prefix: deps
       include: scope
