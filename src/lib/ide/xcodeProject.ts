@@ -6,7 +6,7 @@
 
 export type ProjectFile = { path: string; content: string };
 
-export type PlistType = "string" | "boolean" | "number" | "array";
+export type PlistType = "string" | "boolean" | "number" | "array" | "raw";
 
 export type PlistEntry = { key: string; type: PlistType; value: string | number | boolean | string[] };
 
@@ -41,38 +41,137 @@ function dirName(path: string): string {
 /** Parse an XML property list (dict of scalar values / string arrays). */
 export function parsePlist(text: string): { entries: PlistEntry[]; error: string | null } {
   const cleaned = text.replace(/<\?xml[\s\S]*?\?>/g, "").replace(/<!DOCTYPE[\s\S]*?>/g, "").replace(/<!--[\s\S]*?-->/g, "");
-  const dictMatch = /<dict>([\s\S]*)<\/dict>/.exec(cleaned);
-  if (!dictMatch) return { entries: [], error: "No <dict> found in the property list." };
-  const body = dictMatch[1];
+  const open = /<dict\s*>/.exec(cleaned);
+  if (!open) return { entries: [], error: "No <dict> found in the property list." };
   const entries: PlistEntry[] = [];
-  const token = /<key>([\s\S]*?)<\/key>\s*(<string>([\s\S]*?)<\/string>|<integer>([\s\S]*?)<\/integer>|<real>([\s\S]*?)<\/real>|<true\s*\/>|<false\s*\/>|<array>([\s\S]*?)<\/array>|<dict>[\s\S]*?<\/dict>)/g;
-  let match: RegExpExecArray | null;
-  while ((match = token.exec(body)) !== null) {
-    const key = match[1].trim();
-    const valueXml = match[2];
-    if (valueXml.startsWith("<string>")) {
-      entries.push({ key, type: "string", value: (match[3] ?? "").trim() });
-    } else if (valueXml.startsWith("<integer>")) {
-      entries.push({ key, type: "number", value: Number((match[4] ?? "0").trim()) });
-    } else if (valueXml.startsWith("<real>")) {
-      entries.push({ key, type: "number", value: Number((match[5] ?? "0").trim()) });
-    } else if (valueXml.startsWith("<true")) {
-      entries.push({ key, type: "boolean", value: true });
-    } else if (valueXml.startsWith("<false")) {
-      entries.push({ key, type: "boolean", value: false });
-    } else if (valueXml.startsWith("<array>")) {
+  let i = open.index + open[0].length;
+
+  const skipWs = () => {
+    while (i < cleaned.length && /\s/.test(cleaned[i])) i += 1;
+  };
+  const readUntil = (closing: string): string => {
+    const end = cleaned.indexOf(closing, i);
+    if (end === -1) return "";
+    const value = cleaned.slice(i, end);
+    i = end + closing.length;
+    return value;
+  };
+  // Find the matching closing tag for a container that starts at `from` (inner content starts there).
+  const findClose = (from: number, tag: string): number => {
+    let depth = 1;
+    let cursor = from;
+    const openRe = new RegExp("<" + tag + "(?:\\s[^>]*)?>", "g");
+    const closeRe = new RegExp("</" + tag + "\\s*>");
+    while (cursor < cleaned.length) {
+      openRe.lastIndex = cursor;
+      const nextOpen = openRe.exec(cleaned);
+      const nextClose = closeRe.exec(cleaned.slice(cursor));
+      if (!nextClose) return -1;
+      const closeAt = cursor + nextClose.index;
+      if (nextOpen && nextOpen.index < closeAt) {
+        // Ignore self-closing tags like <dict/>.
+        if (!nextOpen[0].endsWith("/<")) {
+          if (!nextOpen[0].endsWith("/>")) depth += 1;
+        }
+        cursor = nextOpen.index + nextOpen[0].length;
+        continue;
+      }
+      depth -= 1;
+      if (depth === 0) return closeAt;
+      cursor = closeAt + nextClose[0].length;
+    }
+    return -1;
+  };
+
+  let rootClosed = false;
+  while (i < cleaned.length) {
+    skipWs();
+    if (cleaned.startsWith("</dict", i)) {
+      rootClosed = true;
+      break;
+    }
+    if (!cleaned.startsWith("<key", i)) {
+      // Unexpected token: skip it so a malformed entry cannot loop forever.
+      const next = cleaned.indexOf("<key", i + 1);
+      if (next === -1) break;
+      i = next;
+      continue;
+    }
+    const keyTagEnd = cleaned.indexOf(">", i);
+    if (keyTagEnd === -1) return { entries, error: "Unterminated <key> in the property list." };
+    i = keyTagEnd + 1;
+    const keyMatch = /^\s*<\/key>/.exec(cleaned.slice(i));
+    let key = "";
+    if (keyMatch) {
+      i += keyMatch[0].length;
+    } else {
+      key = decodeXml(readUntil("</key>")).trim();
+    }
+    skipWs();
+    if (cleaned.startsWith("<key", i) || cleaned.startsWith("</dict", i) || i >= cleaned.length) {
+      // A key with no value: stop parsing rather than silently mis-associating the next key.
+      if (key) return { entries, error: "The key \"" + key + "\" has no value in the property list." };
+      break;
+    }
+    const tagMatch = /^<([A-Za-z]+)(\s[^>]*?)?(\/?)>/.exec(cleaned.slice(i));
+    if (!tagMatch) {
+      const next = cleaned.indexOf("<key", i + 1);
+      if (next === -1) break;
+      i = next;
+      continue;
+    }
+    const tag = tagMatch[1];
+    const selfClosing = tagMatch[3] === "/";
+    i += tagMatch[0].length;
+    if (tag === "string") {
+      const value = selfClosing ? "" : decodeXml(readUntil("</string>")).trim();
+      entries.push({ key, type: "string", value });
+    } else if (tag === "integer" || tag === "real") {
+      const raw = selfClosing ? "0" : readUntil("</" + tag + ">").trim();
+      entries.push({ key, type: "number", value: Number(raw) || 0 });
+    } else if (tag === "true" || tag === "false") {
+      entries.push({ key, type: "boolean", value: tag === "true" });
+    } else if (tag === "array") {
       const items: string[] = [];
-      const itemPattern = /<string>([\s\S]*?)<\/string>/g;
-      let item: RegExpExecArray | null;
-      while ((item = itemPattern.exec(match[6] ?? "")) !== null) items.push(item[1].trim());
+      if (!selfClosing) {
+        const closeAt = findClose(i, "array");
+        const inner = closeAt === -1 ? cleaned.slice(i) : cleaned.slice(i, closeAt);
+        const itemPattern = /<string\s*(?:\/>|>([\s\S]*?)<\/string>)/g;
+        let item: RegExpExecArray | null;
+        while ((item = itemPattern.exec(inner)) !== null) items.push(decodeXml(item[1] ?? "").trim());
+        i = closeAt === -1 ? cleaned.length : closeAt + "</array>".length;
+      }
       entries.push({ key, type: "array", value: items });
+    } else {
+      // Nested dicts, data and dates are preserved verbatim so form edits never drop them.
+      let rawXml: string;
+      if (selfClosing) {
+        rawXml = tagMatch[0];
+      } else {
+        const closeAt = findClose(i, tag);
+        if (closeAt === -1) return { entries, error: "The <" + tag + "> for \"" + key + "\" is never closed." };
+        const endAt = closeAt + ("</" + tag + ">").length;
+        rawXml = tagMatch[0] + cleaned.slice(i, closeAt) + "</" + tag + ">";
+        i = endAt;
+      }
+      entries.push({ key, type: "raw", value: rawXml.trim() });
     }
   }
+  if (!rootClosed) return { entries, error: "The root <dict> is never closed." };
   return { entries, error: null };
 }
 
 function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function decodeXml(value: string): string {
+  return value
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
 }
 
 /** Serialize entries back to an XML property list document. */
@@ -86,7 +185,10 @@ export function serializePlist(entries: PlistEntry[]): string {
     const key = entry.key.trim();
     if (!key) continue;
     lines.push("\t<key>" + escapeXml(key) + "</key>");
-    if (entry.type === "boolean") {
+    if (entry.type === "raw") {
+      const raw = String(entry.value).trim();
+      for (const line of raw.split("\n")) lines.push(line);
+    } else if (entry.type === "boolean") {
       lines.push(entry.value === true ? "\t<true/>" : "\t<false/>");
     } else if (entry.type === "number") {
       const num = Number(entry.value);
@@ -156,8 +258,10 @@ export function parseAssetCatalogs(files: ProjectFile[]): AssetCatalog[] {
 }
 
 export function colorSetContents(hex: string): string {
-  const clean = hex.replace(/^#/, "");
-  const full = clean.length === 8 ? clean : clean.length === 6 ? clean + "ff" : "ffffffff";
+  const clean = hex.trim().replace(/^#/, "");
+  const valid = /^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(clean);
+  const safe = valid ? clean.toLowerCase() : "ffffff";
+  const full = safe.length === 8 ? safe : safe + "ff";
   const red = parseInt(full.slice(0, 2), 16) / 255;
   const green = parseInt(full.slice(2, 4), 16) / 255;
   const blue = parseInt(full.slice(4, 6), 16) / 255;
@@ -653,7 +757,7 @@ export type PbxprojValidation = { ok: boolean; errors: string[]; objectCount: nu
 /** Structural validation for the generated pbxproj: balanced delimiters and defined object ids. */
 export function validatePbxproj(text: string): PbxprojValidation {
   const errors: string[] = [];
-  const objectsMatch = /objects\s*=\s*\{([\s\S]*)\};\s*rootObject/.exec(text);
+  const objectsMatch = /objects\s*=\s*\{([\s\S]*)\};;\s*rootObject/.exec(text);
   if (!objectsMatch) return { ok: false, errors: ["Missing objects block."], objectCount: 0 };
   const body = objectsMatch[1];
   const defined = new Set<string>();

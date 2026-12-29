@@ -358,6 +358,17 @@ export function buildPreviewDocument(files: IdeFile[]): string {
   return csp + "\n" + CONSOLE_BRIDGE + "\n" + withScripts;
 }
 
+/** Ids of files that are new, moved/renamed, or whose content changed between two snapshots. */
+export function changedFileIds(previous: IdeFile[], next: IdeFile[]): string[] {
+  const before = new Map(previous.map((file) => [file.id, file]));
+  return next
+    .filter((file) => {
+      const old = before.get(file.id);
+      return !old || old.path !== file.path || old.content !== file.content;
+    })
+    .map((file) => file.id);
+}
+
 export function sortFiles(files: IdeFile[]): IdeFile[] {
   return [...files].sort((a, b) => a.path.localeCompare(b.path, "en", { sensitivity: "base" }));
 }
