@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, FileCode2, FileJson, FilePlus2, FileText, Folder, FolderPlus, Image as ImageIcon, Pencil, Trash2, Wand2 } from "lucide-react";
-import { WorkspaceError, addFile, baseNameOfPath, detectLanguage, renameFile, removeFile, type IdeFile } from "@/lib/ide/workspace";
-import { buildFileTree, moveFile, renameFolder, dirName, baseName, type TreeFolder, type TreeNode } from "@/lib/ide/workspaceTree";
+import { WorkspaceError, addFile, detectLanguage, renameFile, removeFile, type IdeFile } from "@/lib/ide/workspace";
+import { buildFileTree, moveFile, renameFolder, dirName, baseName, type TreeNode } from "@/lib/ide/workspaceTree";
 import {
   CATALOG_CONTENTS,
   TEMPLATE_KINDS,
@@ -267,7 +267,7 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
         <div key={file.id} className="ide-tree-row ide-tree-file" data-active={file.id === activeId ? "true" : "false"} style={{ paddingLeft: 8 + depth * 12 + 14 }}>
           <button type="button" className="ide-tree-open" onClick={() => onSelect(file.id)} title={file.path}>
             <FileIcon path={file.path} />
-            <span className="ide-tree-name">{file.name}</span>
+            <span className="ide-tree-name">{baseName(file.path)}</span>
           </button>
           <span className="ide-tree-actions">
             <button type="button" onClick={() => renameById(file.id)} title="Rename file" aria-label={"Rename " + file.path}>
