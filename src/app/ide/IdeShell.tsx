@@ -40,9 +40,12 @@ import { SettingsDialog, ShortcutsDialog, WelcomeDialog, type NewWorkspaceKind }
 import {
   WorkspaceError,
   addFile,
+  changedFileIds,
   createDefaultWorkspace,
   detectLanguage,
+  hasUnsavedChanges,
   languageLabel,
+  reconcileEntry,
   removeFile,
   renameFile,
   sortFiles,
@@ -95,13 +98,13 @@ function freshWorkspace(meta: WorkspaceMeta, ws: Workspace, setState: {
   setWorkspaceName: (name: string) => void;
   setWorkspace: (ws: Workspace) => void;
   setOpenTabs: (tabs: OpenTabs) => void;
-  setDirtyIds: (ids: Set<string>) => void;
+  setSavedFiles: (files: IdeFile[]) => void;
 }) {
   setState.setWorkspaceId(meta.id);
   setState.setWorkspaceName(meta.name);
   setState.setWorkspace(ws);
   setState.setOpenTabs({ ids: ws.activeId ? [ws.activeId] : [], activeId: ws.activeId });
-  setState.setDirtyIds(new Set());
+  setState.setSavedFiles(ws.files);
 }
 
 export function IdeShell() {
@@ -111,7 +114,7 @@ export function IdeShell() {
   const [workspaceName, setWorkspaceName] = useState("untitled");
   const [workspace, setWorkspace] = useState<Workspace>(() => createDefaultWorkspace());
   const [openTabs, setOpenTabs] = useState<OpenTabs>({ ids: [], activeId: null });
-  const [dirtyIds, setDirtyIds] = useState<Set<string>>(() => new Set());
+  const [savedFiles, setSavedFiles] = useState<IdeFile[]>(() => createDefaultWorkspace().files);
   const [theme, setTheme] = useState<ThemeMode>("dark");
   const [settings, setSettings] = useState<EditorSettings>(DEFAULT_EDITOR_SETTINGS);
   const [paneSizes, setPaneSizes] = useState<PaneSizes>(DEFAULT_PANE_SIZES);
@@ -128,7 +131,7 @@ export function IdeShell() {
   const [problems, setProblems] = useState<EditorProblem[]>([]);
   const [cursor, setCursor] = useState<CursorInfo>({ line: 1, column: 1, selected: 0 });
   const [splitId, setSplitId] = useState<string | null>(null);
-  const [reveal, setReveal] = useState<{ line: number; nonce: number } | null>(null);
+  const [reveal, setReveal] = useState<{ line: number; column?: number; nonce: number } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [welcomeOpen, setWelcomeOpen] = useState(false);
@@ -156,14 +159,14 @@ export function IdeShell() {
         const meta = list[0];
         const stored = readWorkspaceById(storage, meta.id) ?? createDefaultWorkspace();
         setWorkspaces(list);
-        freshWorkspace(meta, stored, { setWorkspaceId, setWorkspaceName, setWorkspace, setOpenTabs, setDirtyIds });
+        freshWorkspace(meta, stored, { setWorkspaceId, setWorkspaceName, setWorkspace, setOpenTabs, setSavedFiles });
       } else {
         const legacy = readLegacyWorkspace(storage);
         const ws = legacy ?? createDefaultWorkspace();
         const meta: WorkspaceMeta = { id: newWorkspaceId(), name: legacy ? "workspace" : "untitled", updatedAt: Date.now() };
         const next = saveWorkspace(storage, meta, ws);
         setWorkspaces(next);
-        freshWorkspace(meta, ws, { setWorkspaceId, setWorkspaceName, setWorkspace, setOpenTabs, setDirtyIds });
+        freshWorkspace(meta, ws, { setWorkspaceId, setWorkspaceName, setWorkspace, setOpenTabs, setSavedFiles });
       }
       const storedTheme = storage.getItem(KEYS.theme);
       if (storedTheme === "light" || storedTheme === "dark") setTheme(storedTheme);
@@ -265,6 +268,8 @@ export function IdeShell() {
     document.body.style.cursor = "col-resize";
   }, [paneSizes]);
 
+  const dirtyIds = useMemo(() => new Set(changedFileIds(savedFiles, workspace.files)), [savedFiles, workspace.files]);
+  const hasUnsaved = useMemo(() => hasUnsavedChanges(savedFiles, workspace.files), [savedFiles, workspace.files]);
   const fileById = useMemo(() => new Map(workspace.files.map((file) => [file.id, file])), [workspace.files]);
   const active = fileById.get(workspace.activeId) ?? null;
   const splitFile = splitId ? fileById.get(splitId) ?? null : null;
@@ -287,7 +292,7 @@ export function IdeShell() {
   }, [notify]);
 
   const loadWorkspaceState = useCallback((meta: WorkspaceMeta, ws: Workspace) => {
-    freshWorkspace(meta, ws, { setWorkspaceId, setWorkspaceName, setWorkspace, setOpenTabs, setDirtyIds });
+    freshWorkspace(meta, ws, { setWorkspaceId, setWorkspaceName, setWorkspace, setOpenTabs, setSavedFiles });
     setConsoleLines([]);
     setProblems([]);
     setSplitId(null);
@@ -370,31 +375,30 @@ export function IdeShell() {
     setWorkspace((current) => {
       const existing = new Set(nextFiles.map((file) => file.id));
       const activeId = preferId && existing.has(preferId) ? preferId : existing.has(current.activeId) ? current.activeId : nextFiles[0]?.id ?? "";
-      return { ...current, files: nextFiles, activeId };
+      return { ...current, files: nextFiles, activeId, entry: reconcileEntry(current.files, nextFiles, current.entry) };
     });
     setOpenTabs((current) => reconcileTabs(current, nextFiles.map((file) => file.id), preferId ?? null));
-    setDirtyIds((current) => new Set([...current, ...nextFiles.map((file) => file.id)]));
   }, []);
 
-  const openFile = useCallback((id: string, line?: number) => {
+  const openFile = useCallback((id: string, line?: number, column?: number) => {
     setWorkspace((current) => (current.activeId === id ? current : { ...current, activeId: id }));
     setOpenTabs((current) => openTab(current, id));
-    if (typeof line === "number") setReveal({ line, nonce: Date.now() });
+    if (typeof line === "number") setReveal({ line, column: column ?? 1, nonce: Date.now() });
   }, []);
 
   const closeTabById = useCallback((id: string) => {
     const next = closeTab(openTabs, id);
     setOpenTabs(next);
-    if (workspace.activeId === id && next.activeId) {
-      const nextId = next.activeId;
+    if (splitId === id) setSplitId(null);
+    if (workspace.activeId === id) {
+      const nextId = next.activeId ?? "";
       setWorkspace((current) => ({ ...current, activeId: nextId }));
     }
-  }, [openTabs, workspace.activeId]);
+  }, [openTabs, splitId, workspace.activeId]);
 
   const updateContentById = useCallback((id: string, value: string) => {
     try {
       setWorkspace((current) => ({ ...current, files: updateContent(current.files, id, value) }));
-      setDirtyIds((current) => new Set(current).add(id));
     } catch (error) {
       notify(error instanceof WorkspaceError ? error.message : "Could not update the file.", "error");
     }
@@ -403,7 +407,7 @@ export function IdeShell() {
   const save = useCallback(() => {
     const ok = persistNow(workspace, workspaceId, workspaceName);
     if (ok) {
-      setDirtyIds(new Set());
+      setSavedFiles(workspace.files);
       notify("Saved " + workspaceName);
     }
   }, [notify, persistNow, workspace, workspaceId, workspaceName]);
@@ -504,7 +508,7 @@ export function IdeShell() {
         const next = createWorkspaceFromBundle(backups[0].bundle!);
         setWorkspace(next);
         setOpenTabs({ ids: next.activeId ? [next.activeId] : [], activeId: next.activeId });
-        setDirtyIds(new Set());
+        setSavedFiles(next.files);
         setReloadKey((value) => value + 1);
         persistNow(next, workspaceId, workspaceName);
         notify("Restored workspace backup.");
@@ -537,7 +541,6 @@ export function IdeShell() {
     const next = active.content ? active.content.replace(/\s*$/, "\n\n") + reply : reply;
     try {
       setWorkspace((current) => ({ ...current, files: updateContent(current.files, active.id, next) }));
-      setDirtyIds((current) => new Set(current).add(active.id));
       notify("Inserted into " + active.path);
     } catch (error) {
       notify(error instanceof WorkspaceError ? error.message : "Could not insert the reply.", "error");
@@ -578,7 +581,6 @@ export function IdeShell() {
       if (!window.confirm("Restore this checkpoint? Current workspace changes may be overwritten.")) return;
       const restored = restoreSnapshot(history[index]);
       setWorkspace(restored);
-      setDirtyIds(new Set(restored.files.map((file) => file.id)));
       setOpenTabs({ ids: restored.activeId ? [restored.activeId] : [], activeId: restored.activeId });
       persistNow(restored, workspaceId, workspaceName);
       setReloadKey((value) => value + 1);
@@ -607,6 +609,15 @@ export function IdeShell() {
     setOpenTabs((current) => openTab(current, candidate));
   }, [notify, openTabs.ids, splitId, workspace.activeId, workspace.files]);
 
+  const swapSplit = useCallback(() => {
+    if (!splitId) return;
+    const previousActive = workspace.activeId;
+    const nextSplit = previousActive && fileById.has(previousActive) ? previousActive : null;
+    setWorkspace((current) => ({ ...current, activeId: splitId }));
+    setSplitId(nextSplit);
+    setOpenTabs((current) => openTab(current, splitId));
+  }, [fileById, splitId, workspace.activeId]);
+
   const openSearch = useCallback(() => {
     setSidebarOpen(true);
     setSidebarView("search");
@@ -630,6 +641,7 @@ export function IdeShell() {
       { id: "assistant", label: "Toggle assistant", hint: "Cmd+Shift+A", run: () => setAiOpen((value) => !value) },
       { id: "focus", label: "Toggle focus mode", hint: "Cmd+Shift+M", run: () => setFocusMode((value) => !value) },
       { id: "split", label: "Toggle split editor", run: toggleSplit },
+      { id: "swap", label: "Swap split editor", run: swapSplit },
       { id: "theme", label: "Toggle night / day theme", run: () => setTheme((value) => (value === "dark" ? "light" : "dark")) },
       { id: "source", label: "Open source control", run: () => setGithubOpen(true) },
       { id: "tasks", label: "Open task ledger", run: () => { setPreflightOpen(false); setTasksOpen(true); } },
@@ -644,7 +656,7 @@ export function IdeShell() {
       { id: "settings", label: "Settings", hint: "Cmd+,", run: () => setSettingsOpen(true) },
       { id: "clear", label: "Clear console", run: () => setConsoleLines([]) },
     ],
-    [addNewFile, checkpoint, deleteActiveFile, exportWorkspace, openSearch, renameActiveFile, restoreCheckpoint, run, save, toggleSplit]
+    [addNewFile, checkpoint, deleteActiveFile, exportWorkspace, openSearch, renameActiveFile, restoreCheckpoint, run, save, swapSplit, toggleSplit]
   );
 
   useEffect(() => {
@@ -761,7 +773,7 @@ export function IdeShell() {
           </details>
         </nav>
         <span className="ide-path">{active ? active.path : "no file open"}</span>
-        {dirtyIds.size > 0 ? <span className="ide-dirty">unsaved</span> : null}
+        {hasUnsaved ? <span className="ide-dirty">unsaved</span> : null}
         <input ref={importInputRef} type="file" multiple hidden accept=".json,.html,.htm,.css,.js,.jsx,.ts,.tsx,.md,.txt,.svg,.xml,.csv,.swift,.plist,.entitlements" onChange={(event) => void importWorkspaceFiles(event.target.files)} />
         <div className="ide-topbar-actions">
           <button type="button" className="ide-icon-button" onClick={() => openPalette("")} aria-label="Command palette" title="Command palette (⌘K)"><Search size={15} /></button>
@@ -798,7 +810,7 @@ export function IdeShell() {
               </div>
               {sidebarView === "files" ? <FileTree files={orderedFiles} activeId={workspace.activeId} onSelect={(id) => openFile(id)} onAdd={addNewFile} /> : null}
               {sidebarView === "xcode" ? <XcodeNavigator files={workspace.files} activeId={workspace.activeId} onSelect={(id) => openFile(id)} onReplaceFiles={replaceFiles} notify={notify} /> : null}
-              {sidebarView === "search" ? <SearchPanel files={workspace.files} activeId={workspace.activeId} focusNonce={searchNonce} onReplaceFiles={(nextFiles) => replaceFiles(nextFiles)} onOpen={(id, line) => openFile(id, line)} notify={notify} /> : null}
+              {sidebarView === "search" ? <SearchPanel files={workspace.files} entry={workspace.entry} activeId={workspace.activeId} focusNonce={searchNonce} onReplaceFiles={(nextFiles) => replaceFiles(nextFiles)} onOpen={(id, line, column) => openFile(id, line, column)} notify={notify} /> : null}
             </aside>
             <div className="ide-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={(event) => beginResize("sidebar", event)} />
           </>
@@ -816,6 +828,9 @@ export function IdeShell() {
               </div>
             ))}
             <div className="ide-tabs-spacer" />
+            {splitFile ? (
+              <button type="button" className="ide-text-button" onClick={swapSplit} title="Swap the two editors">swap</button>
+            ) : null}
             <button type="button" className="ide-text-button" onClick={toggleSplit} data-active={splitFile ? "true" : "false"} title="Split editor">{splitFile ? "unsplit" : "split"}</button>
           </div>
           <div className="ide-editor-area" data-split={splitFile ? "true" : "false"}>
@@ -938,7 +953,7 @@ export function IdeShell() {
         ) : null}
         <span className="ide-status-spacer" />
         <button type="button" className="ide-status-button" onClick={() => setWelcomeOpen(true)} title="Workspaces">{workspaceName}</button>
-        <span>{dirtyIds.size > 0 ? "Unsaved changes" : "Saved"}</span>
+        <span>{hasUnsaved ? "Unsaved changes" : "Saved"}</span>
         <button type="button" className="ide-status-button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "night" : "day"}</button>
       </footer>
 
