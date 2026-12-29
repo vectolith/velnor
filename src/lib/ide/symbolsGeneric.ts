@@ -1,4 +1,7 @@
-import type { SourceSymbol } from "./symbols";
+import type { SourceSymbol, SymbolKind } from "./symbols";
+
+const JS_TS_DECL = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(class|function|interface|type|enum|const|let|var)\s+([A-Za-z_]\w*)/;
+const GENERIC_DECL = /^\s*(?:pub\s+)?(?:async\s+)?(def|class|function|struct|enum|interface|type)\s+([A-Za-z_]\w*)/;
 
 export function extractMarkdown(lines: string[]): SourceSymbol[] {
   const out: SourceSymbol[] = [];
@@ -27,7 +30,6 @@ export function extractJson(lines: string[], content: string): SourceSymbol[] {
       }
     }
   } catch {
-    // fall through to a plain brace scan
     for (let index = 0; index < lines.length; index += 1) {
       const trimmed = lines[index].trim();
       if (trimmed.startsWith('\"') && trimmed.includes(":")) {
@@ -36,6 +38,27 @@ export function extractJson(lines: string[], content: string): SourceSymbol[] {
       }
       if (out.length >= 120) break;
     }
+  }
+  return out;
+}
+
+function kindFor(keyword: string): SymbolKind {
+  if (keyword === "class") return "class";
+  if (keyword === "function" || keyword === "def") return "function";
+  if (keyword === "interface" || keyword === "type") return "type";
+  if (keyword === "enum") return "enum";
+  if (keyword === "struct") return "struct";
+  return "variable";
+}
+
+export function extractGeneric(lines: string[]): SourceSymbol[] {
+  const out: SourceSymbol[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.trim().startsWith("//")) continue;
+    const match = JS_TS_DECL.exec(line) ?? GENERIC_DECL.exec(line) ?? /^\s*(?:async\s+)?(def|class|function)\s+([A-Za-z_]\w*)/.exec(line);
+    if (!match) continue;
+    out.push({ name: match[2], kind: kindFor(match[1]), line: index + 1, column: 1, detail: line.trim().slice(0, 80) });
   }
   return out;
 }
