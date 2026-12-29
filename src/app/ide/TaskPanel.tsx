@@ -25,6 +25,17 @@ export default function TaskPanel({ onClose }: Props) {
   const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
     try {
       const result = loadTaskLedgerWithRecovery(window.localStorage);
       setLedger(result.ledger);
