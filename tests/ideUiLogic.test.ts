@@ -16,6 +16,7 @@ import {
 import { breadcrumbFor, extractSymbols, symbolAtLine } from "../src/lib/ide/symbols";
 import { matchItems, parseLineNumber, parsePaletteQuery, rankText } from "../src/lib/ide/palette";
 import { addPlistEntry, coercePlistValue, removePlistEntry, updatePlistEntry, validatePlistKey } from "../src/lib/ide/plistForm";
+import type { PlistEntry } from "../src/lib/ide/xcodeProject";
 
 test("pane sizes clamp and resize", () => {
   assert.equal(clampPaneSize("sidebar", 10), 180);
@@ -104,7 +105,7 @@ test("plist form editing validates keys and types", () => {
   assert.equal(validatePlistKey(""), "A key is required.");
   assert.ok(validatePlistKey("Bad Key"));
   assert.equal(validatePlistKey("CFBundleName"), null);
-  let entries = [{ key: "A", type: "string" as const, value: "x" }];
+  let entries: PlistEntry[] = [{ key: "A", type: "string", value: "x" }];
   const added = addPlistEntry(entries, "B", "boolean");
   assert.equal(added.error, null);
   entries = added.entries;
