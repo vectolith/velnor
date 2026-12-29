@@ -24,6 +24,11 @@ export class WorkspaceError extends Error {
   }
 }
 
+export function baseNameOfPath(path: string): string {
+  const index = path.lastIndexOf("/");
+  return index === -1 ? path : path.slice(index + 1);
+}
+
 export function normalizePath(raw: string): string {
   const trimmed = raw.trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (!trimmed) throw new WorkspaceError("A file needs a name.");
