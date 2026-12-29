@@ -69,7 +69,7 @@ export default function SwiftCanvasPane({ path, source, onConsole }: SwiftCanvas
   const isSwift = Boolean(path && path.toLowerCase().endsWith(".swift"));
   const preset = devicePreset(deviceId);
   const result = outcome.result;
-  const missingBody = result ? !result.bodyHtml || result.warnings.some((warning) => warning.includes("No `var body")) : true;
+  const missingBody = result ? !result.bodyHtml || result.warnings.some((warning) => warning.startsWith("No `var body")) : true;
 
   function openInNewTab() {
     if (!result) return;
@@ -111,8 +111,8 @@ export default function SwiftCanvasPane({ path, source, onConsole }: SwiftCanvas
 
       {!outcome.error && result && missingBody ? (
         <div className="ide-canvas-message">
-          <strong>This file isn’t parseable as a SwiftUI view yet.</strong>
-          <p>Add a `var body: some View { ... }` block with views from the preview subset, then the canvas will render it here.</p>
+          <strong>This file is not parseable as a SwiftUI view yet.</strong>
+          <p>Add a var body: some View block with views from the preview subset, then the canvas will render it here.</p>
           {result.warnings.length ? (
             <ul>
               {result.warnings.map((warning) => (
@@ -137,7 +137,7 @@ export default function SwiftCanvasPane({ path, source, onConsole }: SwiftCanvas
         </div>
       ) : null}
 
-      {result && result.warnings.length && !missingBody ? (
+      {result && result.warnings.length > 0 && !missingBody ? (
         <div className="ide-canvas-warnings">
           {result.warnings.slice(0, 4).map((warning) => (
             <span key={warning}>{warning}</span>
