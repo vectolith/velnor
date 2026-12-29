@@ -10,10 +10,12 @@ export type Workspace = {
   activeId: string;
 };
 
-export type IdeLanguage = "html" | "css" | "javascript" | "typescript" | "json" | "markdown" | "python" | "php" | "java" | "c" | "cpp" | "csharp" | "go" | "rust" | "sql" | "yaml" | "xml" | "shell" | "dockerfile" | "toml" | "plaintext";
+export type IdeLanguage = "html" | "css" | "javascript" | "typescript" | "json" | "markdown" | "python" | "php" | "java" | "c" | "cpp" | "csharp" | "go" | "rust" | "sql" | "yaml" | "xml" | "shell" | "dockerfile" | "toml" | "swift" | "objectivec" | "plist" | "plaintext";
 
-const MAX_FILES = 40;
-const MAX_FILE_BYTES = 512 * 1024;
+export const MAX_WORKSPACE_FILES = 40;
+export const MAX_FILE_BYTES = 512 * 1024;
+
+const MAX_FILES = MAX_WORKSPACE_FILES;
 
 export class WorkspaceError extends Error {
   constructor(message: string) {
@@ -63,6 +65,10 @@ export function detectLanguage(path: string): IdeLanguage {
   if (name.endsWith(".sh") || name.endsWith(".bash")) return "shell";
   if (name === "dockerfile" || name.endsWith("/dockerfile")) return "dockerfile";
   if (name.endsWith(".toml")) return "toml";
+  if (name.endsWith(".swift")) return "swift";
+  if (name.endsWith(".m") || name.endsWith(".mm")) return "objectivec";
+  if (name.endsWith(".plist") || name.endsWith(".entitlements")) return "plist";
+  if (name.endsWith(".pbxproj")) return "plaintext";
   if (name.endsWith(".ts") || name.endsWith(".tsx")) return "typescript";
   if (name.endsWith(".js") || name.endsWith(".jsx") || name.endsWith(".mjs")) return "javascript";
   return "plaintext";
@@ -82,6 +88,12 @@ export function languageLabel(language: IdeLanguage): string {
       return "JSON";
     case "markdown":
       return "Markdown";
+    case "swift":
+      return "Swift";
+    case "objectivec":
+      return "Objective-C";
+    case "plist":
+      return "Property List";
     default:
       return "Plain text";
   }
@@ -201,7 +213,7 @@ function assertCapacity(files: IdeFile[]) {
   }
 }
 
-function assertSize(content: string) {
+export function assertFileSize(content: string) {
   if (new TextEncoder().encode(content).byteLength > MAX_FILE_BYTES) {
     throw new WorkspaceError("That file is larger than 512 KB.");
   }
@@ -224,7 +236,7 @@ export function uniquePath(files: IdeFile[], desired: string, ignoreId?: string)
 
 export function addFile(files: IdeFile[], rawPath: string, content = ""): IdeFile {
   assertCapacity(files);
-  assertSize(content);
+  assertFileSize(content);
   const path = uniquePath(files, normalizePath(rawPath));
   return { id: makeFileId(files), path, content };
 }
@@ -239,7 +251,7 @@ export function removeFile(files: IdeFile[], id: string): IdeFile[] {
 }
 
 export function updateContent(files: IdeFile[], id: string, content: string): IdeFile[] {
-  assertSize(content);
+  assertFileSize(content);
   return files.map((file) => (file.id === id ? { ...file, content } : file));
 }
 
@@ -253,6 +265,8 @@ export function entryFile(files: IdeFile[]): IdeFile | undefined {
     files.find((file) => file.path.toLowerCase().endsWith(".html"))
   );
 }
+
+export const ERROR_OVERLAY_ID = "__velnor_error__";
 
 export const CONSOLE_BRIDGE = `<script>
 (function () {
@@ -268,6 +282,19 @@ export const CONSOLE_BRIDGE = `<script>
       }, "*");
     } catch (e) {}
   };
+  var overlay = function (message) {
+    try {
+      var el = document.getElementById("__velnor_error__");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "__velnor_error__";
+        el.setAttribute("role", "alert");
+        el.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#3b0d12;color:#ffd7dd;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;padding:10px 12px;border-top:1px solid #ff8293;white-space:pre-wrap;max-height:45%;overflow:auto;text-align:left";
+        (document.body || document.documentElement).appendChild(el);
+      }
+      el.textContent = (el.textContent ? el.textContent + "\\n" : "") + message;
+    } catch (e) {}
+  };
   ["log", "info", "warn", "error", "debug"].forEach(function (level) {
     var original = console[level] ? console[level].bind(console) : function () {};
     console[level] = function () {
@@ -276,7 +303,15 @@ export const CONSOLE_BRIDGE = `<script>
     };
   });
   window.addEventListener("error", function (event) {
-    send("error", [event.message + (event.lineno ? " (line " + event.lineno + ")" : "")]);
+    var message = event.message + (event.lineno ? " (line " + event.lineno + ")" : "");
+    send("error", [message]);
+    overlay(message);
+  });
+  window.addEventListener("unhandledrejection", function (event) {
+    var reason = event.reason;
+    var message = "Unhandled promise rejection: " + (reason && reason.message ? reason.message : String(reason));
+    send("error", [message]);
+    overlay(message);
   });
 })();
 </script>`;
