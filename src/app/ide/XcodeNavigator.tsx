@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, FileCode2, FileJson, FilePlus2, FileText, Folder, FolderPlus, Image as ImageIcon, Pencil, Trash2, Wand2 } from "lucide-react";
-import { WorkspaceError, addFile, detectLanguage, renameFile, removeFile, type IdeFile } from "@/lib/ide/workspace";
+import { WorkspaceError, addFile, detectLanguage, normalizePath, renameFile, removeFile, type IdeFile } from "@/lib/ide/workspace";
 import { buildFileTree, moveFile, renameFolder, dirName, baseName, type TreeNode } from "@/lib/ide/workspaceTree";
 import {
   CATALOG_CONTENTS,
@@ -51,12 +51,44 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [plistPath, setPlistPath] = useState<string | null>(null);
-  const [plistEntries, setPlistEntries] = useState<PlistEntry[]>([]);
+  const [plistMode, setPlistMode] = useState<"form" | "xml">("form");
+  const [keyDrafts, setKeyDrafts] = useState<Record<number, string>>({});
+  const [xmlDraft, setXmlDraft] = useState<string | null>(null);
+  const [xmlError, setXmlError] = useState<string | null>(null);
   const [assetsOpen, setAssetsOpen] = useState(true);
 
   const tree = useMemo(() => buildFileTree(files), [files]);
   const info = useMemo(() => detectXcodeProject(files), [files]);
   const catalogs = useMemo(() => parseAssetCatalogs(files), [files]);
+
+  const plistFile = useMemo(() => (plistPath ? files.find((file) => file.path === plistPath) ?? null : null), [files, plistPath]);
+  const plistParsed = useMemo(() => (plistFile ? parsePlist(plistFile.content) : null), [plistFile]);
+  const plistEntries = useMemo(() => (plistParsed && !plistParsed.error ? plistParsed.entries : []), [plistParsed]);
+
+  // If the file backing the open form is gone (workspace switched, deleted), close the form.
+  useEffect(() => {
+    if (plistPath && !files.some((file) => file.path === plistPath)) {
+      setPlistPath(null);
+      setPlistMode("form");
+      setKeyDrafts({});
+      setXmlDraft(null);
+      setXmlError(null);
+    }
+  }, [files, plistPath]);
+
+  // Drop stale per-row key drafts when the entry list changes underneath them.
+  const entryCount = plistEntries.length;
+  useEffect(() => {
+    setKeyDrafts((current) => {
+      const next: Record<number, string> = {};
+      let changed = false;
+      for (const [key, value] of Object.entries(current)) {
+        if (Number(key) < entryCount) next[Number(key)] = value;
+        else changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, [entryCount]);
 
   function fail(error: unknown, fallback: string) {
     notify(error instanceof WorkspaceError ? error.message : fallback, "error");
@@ -69,6 +101,12 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
       else next.add(path);
       return next;
     });
+  }
+
+  function writeFileContent(path: string, content: string, preferId?: string) {
+    const next = files.map((file) => (file.path === path ? { ...file, content } : file));
+    const target = next.find((file) => file.path === path);
+    onReplaceFiles(next, preferId ?? target?.id);
   }
 
   function newFile() {
@@ -102,9 +140,10 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
     if (proposed === null) return;
     try {
       const next = renameFile(files, id, proposed);
+      const renamed = next.find((item) => item.id === id);
       onReplaceFiles(next, id);
-      if (plistPath === file.path) setPlistPath(null);
-      notify("Renamed.");
+      if (plistPath === file.path && renamed) setPlistPath(renamed.path);
+      notify("Renamed to " + (renamed?.path ?? proposed));
     } catch (error) {
       fail(error, "Could not rename the file.");
     }
@@ -118,6 +157,7 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
     try {
       const result = moveFile(files, id, proposed);
       onReplaceFiles(result.files, id);
+      if (plistPath === file.path) setPlistPath(result.path);
       notify("Moved to " + result.path);
     } catch (error) {
       fail(error, "Could not move the file.");
@@ -142,9 +182,23 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
     const proposed = window.prompt("Rename folder " + folder + " to", folder);
     if (proposed === null) return;
     try {
+      const beforePlist = plistPath ? files.find((file) => file.path === plistPath) : null;
       const next = renameFolder(files, folder, proposed);
+      const nextFolder = normalizePath(proposed);
       onReplaceFiles(next);
-      notify("Renamed folder.");
+      // Follow the renamed folder in the collapsed set and the open plist form.
+      const movedPlist = beforePlist ? next.find((file) => file.id === beforePlist.id) : null;
+      if (movedPlist && plistPath && movedPlist.path !== plistPath) setPlistPath(movedPlist.path);
+      setCollapsed((current) => {
+        const nextCollapsed = new Set<string>();
+        for (const path of current) {
+          if (path === folder) nextCollapsed.add(nextFolder);
+          else if (path.startsWith(folder + "/")) nextCollapsed.add(nextFolder + path.slice(folder.length));
+          else nextCollapsed.add(path);
+        }
+        return nextCollapsed;
+      });
+      notify("Renamed folder to " + proposed.trim());
     } catch (error) {
       fail(error, "Could not rename the folder.");
     }
@@ -180,24 +234,38 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
       return;
     }
     setPlistPath(path);
-    setPlistEntries(parsed.entries);
+    setPlistMode("form");
+    setKeyDrafts({});
+    setXmlDraft(null);
+    setXmlError(null);
+  }
+
+  function closePlist() {
+    setPlistPath(null);
+    setPlistMode("form");
+    setKeyDrafts({});
+    setXmlDraft(null);
+    setXmlError(null);
   }
 
   function writePlist(path: string, entries: PlistEntry[]) {
-    const next = files.map((file) => (file.path === path ? { ...file, content: serializePlist(entries) } : file));
-    const target = next.find((file) => file.path === path);
-    onReplaceFiles(next, target?.id);
+    writeFileContent(path, serializePlist(entries));
   }
 
   function changeEntry(index: number, patch: { key?: string; type?: PlistType; value?: string | number | boolean | string[] }) {
-    if (!plistPath) return;
+    if (!plistPath) return false;
     const result = updatePlistEntry(plistEntries, index, patch);
     if (result.error) {
       notify(result.error, "error");
-      return;
+      return false;
     }
-    setPlistEntries(result.entries);
+    setKeyDrafts((current) => {
+      const next = { ...current };
+      delete next[index];
+      return next;
+    });
     writePlist(plistPath, result.entries);
+    return true;
   }
 
   function addEntry() {
@@ -209,19 +277,40 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
       notify(result.error, "error");
       return;
     }
-    setPlistEntries(result.entries);
     writePlist(plistPath, result.entries);
   }
 
   function dropEntry(index: number) {
     if (!plistPath) return;
-    const entries = removePlistEntry(plistEntries, index);
-    setPlistEntries(entries);
-    writePlist(plistPath, entries);
+    writePlist(plistPath, removePlistEntry(plistEntries, index));
+  }
+
+  function changeXml(text: string) {
+    if (!plistPath) return;
+    setXmlDraft(text);
+    const parsed = parsePlist(text);
+    if (parsed.error) {
+      setXmlError(parsed.error);
+      return;
+    }
+    setXmlError(null);
+    writeFileContent(plistPath, text);
+  }
+
+  function switchPlistMode(mode: "form" | "xml") {
+    if (mode === plistMode) return;
+    if (mode === "form" && xmlError) {
+      notify("Fix the XML before switching back to the form.", "error");
+      return;
+    }
+    setPlistMode(mode);
+    setKeyDrafts({});
+    setXmlDraft(null);
+    setXmlError(null);
   }
 
   function addAsset(catalog: AssetCatalog, kind: "color" | "imageset" | "appiconset") {
-    const name = window.prompt(kind === "color" ? "Color set name" : "Image set name");
+    const name = window.prompt(kind === "color" ? "Color set name" : kind === "appiconset" ? "App icon set name" : "Image set name");
     if (!name || !name.trim()) return;
     try {
       if (kind === "color") {
@@ -285,6 +374,8 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
     });
   }
 
+  const xmlValue = xmlDraft ?? plistFile?.content ?? "";
+
   return (
     <div className="ide-xcode">
       <div className="ide-xcode-toolbar">
@@ -325,40 +416,100 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
           <h4>Property lists</h4>
           <div className="ide-xcode-links">
             {[...info.plists, ...info.entitlements].map((path) => (
-              <button key={path} type="button" className="ide-xcode-link" data-active={plistPath === path ? "true" : "false"} onClick={() => (plistPath === path ? setPlistPath(null) : openPlist(path))}>
+              <button key={path} type="button" className="ide-xcode-link" data-active={plistPath === path ? "true" : "false"} onClick={() => (plistPath === path ? closePlist() : openPlist(path))}>
                 {baseName(path)}
               </button>
             ))}
           </div>
-          {plistPath ? (
+          {plistPath && plistFile ? (
             <div className="ide-plist-form">
               <div className="ide-plist-head">
-                <span>{plistPath}</span>
-                <button type="button" className="ide-text-button" onClick={addEntry}>
-                  + key
-                </button>
-              </div>
-              {plistEntries.map((entry, index) => (
-                <div key={index} className="ide-plist-row">
-                  <input className="ide-input" value={entry.key} onChange={(event) => changeEntry(index, { key: event.target.value })} aria-label="Key" />
-                  <select className="ide-input" value={entry.type} onChange={(event) => changeEntry(index, { type: event.target.value as PlistType, value: event.target.value === "boolean" ? false : event.target.value === "number" ? 0 : event.target.value === "array" ? [] : "" })} aria-label="Type">
-                    <option value="string">string</option>
-                    <option value="number">number</option>
-                    <option value="boolean">bool</option>
-                    <option value="array">array</option>
-                  </select>
-                  {entry.type === "boolean" ? (
-                    <input type="checkbox" checked={entry.value === true} onChange={(event) => changeEntry(index, { value: event.target.checked })} />
-                  ) : entry.type === "array" ? (
-                    <textarea className="ide-input ide-plist-value" value={Array.isArray(entry.value) ? entry.value.join("\n") : ""} onChange={(event) => changeEntry(index, { value: event.target.value })} aria-label="Array items" />
-                  ) : (
-                    <input className="ide-input ide-plist-value" value={String(entry.value)} onChange={(event) => changeEntry(index, { value: event.target.value })} aria-label="Value" />
-                  )}
-                  <button type="button" onClick={() => dropEntry(index)} aria-label={"Delete " + entry.key}>
-                    <Trash2 size={12} />
+                <span title={plistPath}>{baseName(plistPath)}</span>
+                <span className="ide-plist-mode">
+                  <button type="button" className="ide-text-button" data-active={plistMode === "form" ? "true" : "false"} onClick={() => switchPlistMode("form")}>
+                    form
                   </button>
-                </div>
-              ))}
+                  <button type="button" className="ide-text-button" data-active={plistMode === "xml" ? "true" : "false"} onClick={() => switchPlistMode("xml")}>
+                    xml
+                  </button>
+                </span>
+                {plistMode === "form" ? (
+                  <button type="button" className="ide-text-button" onClick={addEntry}>
+                    + key
+                  </button>
+                ) : null}
+              </div>
+              {plistMode === "xml" ? (
+                <>
+                  <textarea
+                    className="ide-input ide-plist-xml"
+                    value={xmlValue}
+                    spellCheck={false}
+                    onChange={(event) => changeXml(event.target.value)}
+                    aria-label="Raw property list XML"
+                  />
+                  {xmlError ? <p className="ide-plist-error">{xmlError}</p> : null}
+                </>
+              ) : plistParsed?.error ? (
+                <p className="ide-plist-error">{plistParsed.error}</p>
+              ) : (
+                plistEntries.map((entry, index) => (
+                  <div key={index} className="ide-plist-row">
+                    <input
+                      className="ide-input"
+                      value={keyDrafts[index] ?? entry.key}
+                      onChange={(event) => setKeyDrafts((current) => ({ ...current, [index]: event.target.value }))}
+                      onBlur={(event) => {
+                        const draft = event.target.value.trim();
+                        if (draft === entry.key) {
+                          setKeyDrafts((current) => {
+                            const next = { ...current };
+                            delete next[index];
+                            return next;
+                          });
+                          return;
+                        }
+                        if (!changeEntry(index, { key: draft })) return;
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.currentTarget.blur();
+                      }}
+                      aria-label="Key"
+                    />
+                    <select
+                      className="ide-input"
+                      value={entry.type}
+                      onChange={(event) =>
+                        changeEntry(index, {
+                          type: event.target.value as PlistType,
+                          value: event.target.value === "boolean" ? false : event.target.value === "number" ? 0 : event.target.value === "array" ? [] : "",
+                        })
+                      }
+                      aria-label="Type"
+                    >
+                      <option value="string">string</option>
+                      <option value="number">number</option>
+                      <option value="boolean">bool</option>
+                      <option value="array">array</option>
+                    </select>
+                    {entry.type === "boolean" ? (
+                      <input type="checkbox" checked={entry.value === true} onChange={(event) => changeEntry(index, { value: event.target.checked })} aria-label="Value" />
+                    ) : entry.type === "array" ? (
+                      <textarea
+                        className="ide-input ide-plist-value"
+                        value={Array.isArray(entry.value) ? entry.value.join("\n") : ""}
+                        onChange={(event) => changeEntry(index, { value: event.target.value })}
+                        aria-label="Array items"
+                      />
+                    ) : (
+                      <input className="ide-input ide-plist-value" value={String(entry.value)} onChange={(event) => changeEntry(index, { value: event.target.value })} aria-label="Value" />
+                    )}
+                    <button type="button" onClick={() => dropEntry(index)} aria-label={"Delete " + entry.key}>
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           ) : null}
         </section>
@@ -377,6 +528,7 @@ export default function XcodeNavigator({ files, activeId, onSelect, onReplaceFil
                     <span className="ide-asset-actions">
                       <button type="button" className="ide-text-button" onClick={() => addAsset(catalog, "color")}>+ color</button>
                       <button type="button" className="ide-text-button" onClick={() => addAsset(catalog, "imageset")}>+ image</button>
+                      <button type="button" className="ide-text-button" onClick={() => addAsset(catalog, "appiconset")}>+ icon</button>
                     </span>
                   </div>
                   <div className="ide-asset-list">

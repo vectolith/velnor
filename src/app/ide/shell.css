@@ -99,6 +99,9 @@
 .ide-plist-row{display:grid;grid-template-columns:1fr 68px 1.2fr 20px;gap:3px;align-items:center}
 .ide-plist-row .ide-input{height:24px;font-size:10px;padding:0 4px}
 .ide-plist-value{min-width:0}
+.ide-plist-mode{display:inline-flex;gap:4px;margin-left:auto}
+.ide-plist-xml{min-height:180px;font:10px/1.5 "DM Mono",monospace;resize:vertical;white-space:pre}
+.ide-plist-error{margin:0;color:#ff9aa8;font:10px "DM Mono",monospace}
 .ide-plist-row>button{border:0;background:transparent;color:#7b8da2;padding:0;display:inline-flex}
 .ide-asset-catalog{display:flex;flex-direction:column;gap:4px}
 .ide-asset-head{display:flex;justify-content:space-between;align-items:center;color:#a9b9cb;font:10px "DM Mono",monospace}
