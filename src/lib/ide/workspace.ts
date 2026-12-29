@@ -369,6 +369,23 @@ export function changedFileIds(previous: IdeFile[], next: IdeFile[]): string[] {
     .map((file) => file.id);
 }
 
+/** True when files were added, removed, renamed or edited since the saved snapshot. */
+export function hasUnsavedChanges(previous: IdeFile[], next: IdeFile[]): boolean {
+  return previous.length !== next.length || changedFileIds(previous, next).length > 0;
+}
+
+/** Keep the workspace entry path valid after renames or deletes: follow a renamed entry, else fall back to an HTML file or the first file. */
+export function reconcileEntry(previous: IdeFile[], next: IdeFile[], entry: string): string {
+  if (next.some((file) => file.path === entry)) return entry;
+  const before = previous.find((file) => file.path === entry);
+  if (before) {
+    const moved = next.find((file) => file.id === before.id);
+    if (moved) return moved.path;
+  }
+  const html = entryFile(next);
+  return html ? html.path : next[0]?.path ?? entry;
+}
+
 export function sortFiles(files: IdeFile[]): IdeFile[] {
   return [...files].sort((a, b) => a.path.localeCompare(b.path, "en", { sensitivity: "base" }));
 }
