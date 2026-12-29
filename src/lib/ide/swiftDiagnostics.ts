@@ -31,6 +31,11 @@ export function swiftDiagnostics(source: string): SwiftDiagnostic[] {
 
   const stack: Array<{ ch: string; line: number; column: number }> = [];
   const pairs: Record<string, string> = { ")": "(", "}": "{", "]": "[" };
+  const declaredTypes = new Set<string>();
+  for (const match of source.matchAll(/\b(?:struct|class|enum|protocol|typealias|actor)\s+([A-Za-z_]\w*)/g)) {
+    declaredTypes.add(match[1]);
+  }
+
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
     const line = lines[lineIndex];
     let inString = false;
@@ -111,7 +116,7 @@ export function swiftDiagnostics(source: string): SwiftDiagnostic[] {
       }
     }
     const call = /^\s*(?:return\s+)?([A-Z][A-Za-z0-9_]*)\s*(?:\(|\{)/.exec(line);
-    if (call && !KNOWN_VIEWS.has(call[1]) && !/^(struct|class|enum|protocol|extension)\b/.test(trimmed)) {
+    if (call && !KNOWN_VIEWS.has(call[1]) && !declaredTypes.has(call[1]) && !/^(struct|class|enum|protocol|extension|typealias|actor)\b/.test(trimmed)) {
       diagnostics.push({ line: lineIndex + 1, column: 1, severity: "info", message: "'" + call[1] + "' is not a known SwiftUI view in the preview subset.", code: "unknown-view" });
     }
   }

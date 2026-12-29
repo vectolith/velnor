@@ -50,10 +50,23 @@ jobs:
           ACTION: ${{ inputs.action }}
           DESTINATION: ${{ inputs.destination }}
         run: |
-          set -o pipefail
+          set -euo pipefail
           LOWER=$(printf '%s' "$PROJECT_PATH" | tr '[:upper:]' '[:lower:]')
           if [ "$(basename "$LOWER")" = "package.swift" ]; then
             if [ "$ACTION" = "test" ]; then swift test; else swift build; fi
             exit 0
           fi
-          xcodebuild -project "$PROJECT_PATH" -scheme "$SCHEME" -destination "$DESTINATION" "$ACTION" CODE_SIGNING_ALLOWED=NO
+          CONTAINER=(-project "$PROJECT_PATH")
+          if [[ "$LOWER" == *.xcworkspace ]]; then
+            CONTAINER=(-workspace "$PROJECT_PATH")
+          fi
+          if [ "$ACTION" = "archive" ]; then
+            if [[ "$DESTINATION" == *macOS* ]]; then
+              DEST="generic/platform=macOS"
+            else
+              DEST="generic/platform=iOS"
+            fi
+            xcodebuild "${CONTAINER[@]}" -scheme "$SCHEME" -destination "$DEST" archive CODE_SIGNING_ALLOWED=NO
+          else
+            xcodebuild "${CONTAINER[@]}" -scheme "$SCHEME" -destination "$DESTINATION" "$ACTION" CODE_SIGNING_ALLOWED=NO
+          fi

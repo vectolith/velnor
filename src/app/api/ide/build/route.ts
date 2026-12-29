@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   RUNNER_WORKFLOW_FILE,
+  RUNNER_UNAVAILABLE_MESSAGE,
   buildCommand,
-  isValidRepo,
+  runnerAvailability,
   sanitizeBranch,
   workflowInputs,
   type BuildAction,
@@ -38,8 +39,8 @@ type BuildBody = {
 type RepoFile = { path: string; content: string };
 
 function configuredRepo(): string | null {
-  const repo = (process.env.VELNOR_BUILD_REPO || "").trim();
-  return repo && isValidRepo(repo) && process.env.VELNOR_GITHUB_TOKEN ? repo : null;
+  const availability = runnerAvailability(process.env);
+  return availability.state === "ready" ? availability.repo : null;
 }
 
 function githubHeaders(token: string): Record<string, string> {
@@ -129,7 +130,10 @@ export async function GET() {
     workflow: RUNNER_WORKFLOW_FILE,
     message: repo
       ? "Hosted macOS builds run on GitHub Actions in " + repo + "."
-      : "Hosted macOS builds are not configured on this deployment. SwiftUI previews still run in the browser canvas.",
+      : (() => {
+          const availability = runnerAvailability(process.env);
+          return availability.state === "ready" ? RUNNER_UNAVAILABLE_MESSAGE : availability.message;
+        })(),
   });
 }
 
@@ -150,9 +154,10 @@ export async function POST(req: NextRequest) {
 
   const repo = configuredRepo();
   if (!repo) {
+    const availability = runnerAvailability(process.env);
     return NextResponse.json({
       state: "not_available",
-      message: "Hosted macOS builds are not configured on this deployment. SwiftUI previews still run in the browser canvas.",
+      message: availability.state === "ready" ? RUNNER_UNAVAILABLE_MESSAGE : availability.message,
     });
   }
 

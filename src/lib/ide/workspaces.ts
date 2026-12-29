@@ -135,9 +135,15 @@ export function saveWorkspace(storage: StorageLike, meta: WorkspaceMeta, workspa
     throw new WorkspaceError("Browser storage is full or blocked; the workspace was not saved.");
   }
   const list = readIndex(storage).filter((item) => item.id !== meta.id);
-  const next = [{ ...meta, updatedAt: Date.now() }, ...list]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, MAX_RECENT_WORKSPACES);
+  const all = [{ ...meta, updatedAt: Date.now() }, ...list].sort((a, b) => b.updatedAt - a.updatedAt);
+  const next = all.slice(0, MAX_RECENT_WORKSPACES);
+  for (const dropped of all.slice(MAX_RECENT_WORKSPACES)) {
+    try {
+      storage.removeItem(WORKSPACE_ITEM_PREFIX + dropped.id);
+    } catch {
+      // ignore cleanup failures; the index no longer references it
+    }
+  }
   try {
     writeIndex(storage, next);
   } catch {

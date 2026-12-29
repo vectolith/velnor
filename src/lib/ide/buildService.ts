@@ -27,6 +27,17 @@ export type RunnerAvailability =
 
 export const RUNNER_WORKFLOW_FILE = "swift-build.yml";
 
+export const RUNNER_UNAVAILABLE_MESSAGE = "Hosted macOS builds are not configured on this deployment. SwiftUI previews still run in the browser canvas.";
+
+/** Whether this deployment can dispatch hosted macOS builds, from its environment. */
+export function runnerAvailability(env: Record<string, string | undefined>): RunnerAvailability {
+  const repo = (env.VELNOR_BUILD_REPO || "").trim();
+  if (!repo) return { state: "no_repo", message: RUNNER_UNAVAILABLE_MESSAGE };
+  if (!isValidRepo(repo)) return { state: "no_repo", message: "VELNOR_BUILD_REPO must be an owner/repository pair. " + RUNNER_UNAVAILABLE_MESSAGE };
+  if (!(env.VELNOR_GITHUB_TOKEN || "").trim()) return { state: "not_connected", message: "Hosted macOS builds need VELNOR_GITHUB_TOKEN. " + RUNNER_UNAVAILABLE_MESSAGE };
+  return { state: "ready", repo };
+}
+
 export function isValidRepo(value: string): boolean {
   return /^[\w.-]+\/[\w.-]+$/.test(value.trim());
 }
