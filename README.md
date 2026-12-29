@@ -1,25 +1,30 @@
 # Velnor IDE
 
-Velnor is a single-file-workspace, VS Code-class code editor that runs in the browser.
-The root path redirects to `/ide`; the IDE can be deployed independently to Cloudflare Workers.
+A browser IDE for web and Apple-platform SwiftUI work: Monaco editor, live HTML preview, a SwiftUI canvas that renders the view tree in the browser, an Xcode-style navigator (project templates, Info.plist/entitlements forms, asset catalogs), and an optional hosted macOS build runner.
 
-## Product direction
-
-VELNOR is being developed as an evidence-driven engineering IDE: intent-to-implementation planning, preflight impact analysis, durable execution, project memory, bounded repair and provider independence. See [the product thesis](docs/PRODUCT-THESIS.md) for the proposed differentiating architecture. This direction is a roadmap, not a claim that all capabilities are implemented.
-
-
-## Hosted preview (zero-cost option)
-
-A Render free-tier Docker blueprint is included in `render.yaml`. See [deployment instructions](docs/DEPLOY-FREE.md) or [deploy using Render](https://render.com/deploy?repo=https://github.com/vectolith/velnor). Free services may sleep and are intended for preview use.
+The root path redirects to `/ide`. The IDE deploys to Cloudflare Workers (`velnor.vectolith.workers.dev`) or any Node.js host.
 
 ## What it does
 
-- File tree for a local workspace with per-file language detection
-- Monaco editor pane with tabs, dirty state and syntax highlighting
-- Live HTML/CSS/JS preview with a console
-- Command palette (Cmd/Ctrl+K) for files, actions and navigation
-- Assistant panel that talks to any OpenAI-compatible endpoint with your own key
-- Workspace persistence in the browser plus JSON export
+- Resizable shell: activity rail, sidebar (files / Xcode / search), editor with tabs and split view, preview/canvas pane, assistant, bottom console/problems/build panel, status bar, focus mode, night and day themes
+- Monaco wired to the `velnor-night` / `velnor-day` themes, Swift and Objective-C highlighting, plist (XML) editing, Swift snippets and completions, diagnostics markers, outline and breadcrumb, rename (F2), sort-lines format (Shift+Alt+F)
+- SwiftUI canvas: renders a `var body: some View` subset to a live styled preview with interactive state actions, device presets and an honest message when a file has no parseable view body
+- Xcode navigator: iOS/macOS SwiftUI app and SwiftPM templates, project `pbxproj` generation, Info.plist/entitlements form editor, asset catalog browser, new file/folder, rename, move and delete
+- HTML/CSS/JS preview with console levels, error overlay, device widths and open-in-new-tab
+- Command palette (Cmd/Ctrl+K) with commands, files, `@` symbols and `:line`; search across files with replace; keyboard shortcuts dialog
+- Multi-workspace storage in the browser with welcome/recent dialog, JSON export/import, checkpoints and a task/preflight ledger
+- Assistant panel for any OpenAI-compatible endpoint with your own key
+
+## Hosted macOS builds
+
+The browser cannot run `xcodebuild`. The Build panel calls `/api/ide/build`, which dispatches `.github/workflows/swift-build.yml` on a GitHub Actions macOS runner when the deployment sets:
+
+| Variable | Purpose |
+| --- | --- |
+| `VELNOR_BUILD_REPO` | `owner/repo` that hosts the runner workflow |
+| `VELNOR_GITHUB_TOKEN` | Token with `contents:write` and `actions:write` on that repo |
+
+Without them the panel states the runner is not available; the editor and SwiftUI canvas keep working.
 
 ## Run it
 
@@ -37,8 +42,6 @@ npm run start    # or: docker build -t velnor . && docker run -p 8080:8080 velno
 
 ## Configuration
 
-Everything is optional and read from the environment:
-
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `VELNOR_AI_API_KEY` | unset | Model key used when the browser does not paste one |
@@ -47,13 +50,12 @@ Everything is optional and read from the environment:
 
 ## Security
 
-- Workspace content is stored in browser local storage. Provider tokens are kept in memory for the current tab session and are not persisted.
-- Configure HTTPS, secrets management, edge rate limits and trustworthy proxy IP handling in production. Proxy IP headers are ignored by the assistant rate limiter unless `VELNOR_TRUST_PROXY_HEADERS=true`; only enable it when ingress strips client-supplied headers and injects normalized identity.
-- The assistant endpoint's in-memory rate limit is process-local and is not a distributed abuse control.
-- The server-configured provider base URL should be trusted and controlled.
+- Workspace content is stored in browser local storage. Provider tokens are kept in memory for the current tab session.
+- Configure HTTPS, secrets management, edge rate limits and trustworthy proxy IP handling in production. Proxy IP headers are ignored by the assistant rate limiter unless `VELNOR_TRUST_PROXY_HEADERS=true`.
+- The assistant endpoint's in-memory rate limit is process-local.
 - Preview code runs in a sandboxed iframe.
 
-Read [SECURITY.md](SECURITY.md) for vulnerability reporting and [the security readiness guide](docs/SECURITY-READINESS.md) for deployment and testing limits.
+Read [SECURITY.md](SECURITY.md) for vulnerability reporting and [docs/SECURITY-READINESS.md](docs/SECURITY-READINESS.md) for deployment limits.
 
 ## Verify
 
@@ -67,28 +69,14 @@ npm run verify    # checks a running server on :3000
 ## Layout
 
 ```
-src/app/ide/        IdeShell, EditorPane, FileTree, PreviewPane, AiPanel, CommandPalette
-src/app/api/ide/    chat-completions proxy used by the assistant panel
-src/lib/ide/        workspace model: files, language detection, preview document builder
-tests/              unit tests for the workspace model
+src/app/ide/        IdeShell, EditorPane, FileTree, XcodeNavigator, SwiftCanvasPane, PreviewPane, SearchPanel, RunnerPanel, Dialogs, CommandPalette, AiPanel, TaskPanel, PreflightPanel, GitHubPanel
+src/app/api/ide/    chat-completions proxy and hosted build runner route
+src/lib/ide/        workspace model, Monaco setup, Swift language/diagnostics, SwiftUI preview engine, Xcode project model, shell layout and palette helpers
+src/app/ide/shell.css   shell styles and the day theme
 scripts/verify-ide.mjs   production smoke check
-docs/SECURITY-READINESS.md security review and deployment checklist
+.github/workflows/swift-build.yml   hosted macOS runner workflow
 ```
-
-Model training notebooks and run artifacts live in Models-by-vectolith, not here.
 
 ## Cloudflare Workers deployment
 
-The separate IDE Worker is named `velnor` and uses **https://velnor.vectolith.workers.dev**. It does not replace the headless service.
-
-From a Node.js 26 environment:
-
-```bash
-npm ci
-npm run cf:build
-npm run cf:preview
-# deploy only after credentials are configured:
-npm run cf:deploy
-```
-
-The GitHub Actions deployment is manual (`workflow_dispatch`). Configure repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` with Workers Scripts write permissions before running it. CI validates the Next.js production server and the OpenNext/Wrangler runtime before deployment.
+The IDE Worker is named `velnor` and uses **https://velnor.vectolith.workers.dev**. The GitHub Actions deployment is manual (`workflow_dispatch`) and needs repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. CI runs the unit tests, typecheck, production build, server verify and the OpenNext/Wrangler checks before any deploy.
