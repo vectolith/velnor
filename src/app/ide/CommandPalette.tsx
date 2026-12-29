@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { matchItems, parseLineNumber, parsePaletteQuery } from "@/lib/ide/palette";
+import type { SourceSymbol } from "@/lib/ide/symbols";
 
 export type PaletteCommand = {
   id: string;
@@ -9,30 +11,87 @@ export type PaletteCommand = {
   run: () => void;
 };
 
+export type PaletteFile = { id: string; path: string };
+
+type PaletteItem = {
+  key: string;
+  label: string;
+  hint?: string;
+  kind: "command" | "file" | "symbol" | "line";
+  run: () => void;
+};
+
 type CommandPaletteProps = {
   open: boolean;
+  initialQuery?: string;
   commands: PaletteCommand[];
+  files: PaletteFile[];
+  symbols: SourceSymbol[];
+  activeFileId: string | null;
+  onOpenFile: (id: string, line?: number) => void;
+  onGotoLine: (line: number) => void;
   onClose: () => void;
 };
 
-export default function CommandPalette({ open, commands, onClose }: CommandPaletteProps) {
-  const [query, setQuery] = useState("");
+const SCOPE_HINTS: Record<string, string> = {
+  all: "Type to find files and commands. Use > for commands, @ for symbols, : for a line.",
+  commands: "Commands",
+  files: "Files",
+  symbols: "Symbols in the active file",
+  line: "Type a line number",
+};
+
+export default function CommandPalette({ open, initialQuery = "", commands, files, symbols, activeFileId, onOpenFile, onGotoLine, onClose }: CommandPaletteProps) {
+  const [query, setQuery] = useState(initialQuery);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const matches = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return commands;
-    return commands.filter((command) => command.label.toLowerCase().includes(needle));
-  }, [commands, query]);
+  const parsed = parsePaletteQuery(query);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const commandItems: PaletteItem[] = commands.map((command) => ({
+      key: "cmd:" + command.id,
+      label: command.label,
+      hint: command.hint,
+      kind: "command",
+      run: command.run,
+    }));
+    const fileItems: PaletteItem[] = files.map((file) => ({
+      key: "file:" + file.id,
+      label: file.path,
+      hint: "open",
+      kind: "file",
+      run: () => onOpenFile(file.id),
+    }));
+    const symbolItems: PaletteItem[] = symbols.map((symbol, index) => ({
+      key: "sym:" + index + ":" + symbol.name,
+      label: symbol.name,
+      hint: symbol.kind + " \u00b7 line " + symbol.line,
+      kind: "symbol",
+      run: () => {
+        if (activeFileId) onOpenFile(activeFileId, symbol.line);
+      },
+    }));
+    if (parsed.scope === "commands") return commandItems;
+    if (parsed.scope === "files") return fileItems;
+    if (parsed.scope === "symbols") return symbolItems;
+    if (parsed.scope === "line") {
+      const line = parseLineNumber(parsed.text);
+      if (line === null) return [];
+      return [{ key: "line:" + line, label: "Go to line " + line, hint: "line", kind: "line", run: () => onGotoLine(line) }];
+    }
+    return [...fileItems, ...commandItems];
+  }, [activeFileId, commands, files, onGotoLine, onOpenFile, parsed.scope, parsed.text, symbols]);
+
+  const matches = useMemo(() => (parsed.scope === "line" ? items : matchItems(items, parsed.text)), [items, parsed.scope, parsed.text]);
 
   useEffect(() => {
     if (!open) return;
-    setQuery("");
+    setQuery(initialQuery);
     setActive(0);
     const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
     return () => window.clearTimeout(timer);
-  }, [open]);
+  }, [open, initialQuery]);
 
   useEffect(() => {
     if (!open) return;
@@ -52,9 +111,9 @@ export default function CommandPalette({ open, commands, onClose }: CommandPalet
       }
       if (event.key === "Enter") {
         event.preventDefault();
-        const command = matches[active];
-        if (command) {
-          command.run();
+        const item = matches[active];
+        if (item) {
+          item.run();
           onClose();
         }
       }
@@ -72,28 +131,30 @@ export default function CommandPalette({ open, commands, onClose }: CommandPalet
           ref={inputRef}
           className="ide-palette-input"
           value={query}
-          placeholder="Type a command…"
+          placeholder="Type a command, file, @symbol or :line"
           onChange={(event) => {
             setQuery(event.target.value);
             setActive(0);
           }}
         />
+        <div className="ide-palette-scope">{SCOPE_HINTS[parsed.scope]}</div>
         <div className="ide-palette-list">
-          {matches.length === 0 ? <div className="ide-empty">No matching command.</div> : null}
-          {matches.map((command, index) => (
+          {matches.length === 0 ? <div className="ide-empty">No matches.</div> : null}
+          {matches.map((item, index) => (
             <button
-              key={command.id}
+              key={item.key}
               type="button"
               className="ide-palette-item"
               data-active={index === active}
+              data-kind={item.kind}
               onMouseEnter={() => setActive(index)}
               onClick={() => {
-                command.run();
+                item.run();
                 onClose();
               }}
             >
-              <span>{command.label}</span>
-              {command.hint ? <span className="ide-palette-hint">{command.hint}</span> : null}
+              <span className="ide-palette-label">{item.label}</span>
+              {item.hint ? <span className="ide-palette-hint">{item.hint}</span> : null}
             </button>
           ))}
         </div>
